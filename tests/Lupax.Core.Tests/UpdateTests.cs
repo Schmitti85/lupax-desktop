@@ -55,7 +55,7 @@ public class UpdateTests
         Assert.Equal(66429568, r.ExeSize);
         Assert.EndsWith("/LupaxDesktop.exe.sha256", r.ShaUrl);
         Assert.Equal("- Neuer Pause-Button\r\n- Fehler behoben", r.Notes);
-        Assert.Equal("- Neuer Pause-Button\n- Fehler behoben", UpdateLogic.ShortNotes(r.Notes));
+        Assert.Equal("• Neuer Pause-Button\n• Fehler behoben", UpdateLogic.ShortNotes(r.Notes));
     }
 
     [Fact]
@@ -73,6 +73,54 @@ public class UpdateTests
         // nur https-Downloads
         Assert.Null(UpdateLogic.ParseRelease("""{"tag_name":"v2.0.0","assets":[{"name":"LupaxDesktop.exe","size":5,"browser_download_url":"http://evil/x.exe"}]}""")!.ExeUrl);
         Assert.EndsWith(" …", UpdateLogic.ShortNotes(new string('a', 900)));
+    }
+
+    [Fact]
+    public void ShortNotes_MarkdownLink_BecomesLinkText()
+    {
+        Assert.Equal("• Siehe Release-Hinweise", UpdateLogic.ShortNotes("- Siehe [Release-Hinweise](https://example.com/x)"));
+    }
+
+    [Fact]
+    public void ShortNotes_BareUrl_And_FullChangelog_Removed()
+    {
+        var body = """
+            - Neuer Pause-Button
+            https://github.com/Schmitti85/lupax-desktop/compare/v1.2.1...v1.2.2
+            **Full Changelog**: https://github.com/Schmitti85/lupax-desktop/compare/v1.2.1...v1.2.2
+            Full Changelog: https://github.com/foo/bar/compare/a...b
+            """;
+        Assert.Equal("• Neuer Pause-Button", UpdateLogic.ShortNotes(body));
+        Assert.Null(UpdateLogic.ShortNotes("Full Changelog: https://example.com/compare/x...y"));
+        Assert.Null(UpdateLogic.ShortNotes("https://only.example/url"));
+    }
+
+    [Fact]
+    public void ShortNotes_StripsBoldAndHeadings_KeepsBullets()
+    {
+        var body = """
+            ## 1.2.3
+            - **Kompaktmodus** verbessert
+            * Zweite Zeile
+            """;
+        Assert.Equal("1.2.3\n• Kompaktmodus verbessert\n• Zweite Zeile", UpdateLogic.ShortNotes(body));
+    }
+
+    [Fact]
+    public void ShortNotes_Truncation_And_Empty()
+    {
+        Assert.Null(UpdateLogic.ShortNotes(""));
+        Assert.Null(UpdateLogic.ShortNotes("   \n\n  "));
+        Assert.Null(UpdateLogic.ShortNotes(null!));
+        var many = string.Join("\n", Enumerable.Range(1, 20).Select(i => "- Punkt " + i));
+        var short8 = UpdateLogic.ShortNotes(many)!;
+        Assert.Equal(8, short8.Split('\n').Length);
+        Assert.EndsWith(" …", short8);
+        Assert.StartsWith("• Punkt 1\n", short8);
+        var longLine = "- " + new string('x', 500);
+        var cut = UpdateLogic.ShortNotes(longLine)!;
+        Assert.True(cut.Length <= 400 + 2); // Truncation + „ …“
+        Assert.EndsWith(" …", cut);
     }
 
     [Fact]

@@ -88,12 +88,45 @@ public static class UpdateLogic
         };
     }
 
-    /// <summary>Kurze Release-Notizen für das Popup (sonst null).</summary>
-    public static string? ShortNotes(string notes, int max = 500)
+    /// <summary>
+    /// Release-Body als kurzer Klartext für das Update-Popup.
+    /// Markdown (Überschriften, **fett**, Links) entfernen, Aufzählungen als „• “,
+    /// nackte URLs und „Full Changelog:“-Zeilen weglassen. Max. <paramref name="maxLines"/> Zeilen
+    /// und <paramref name="maxChars"/> Zeichen; bei Kürzung „ …“. Leer → null (kein Notizen-Block).
+    /// </summary>
+    public static string? ShortNotes(string notes, int maxChars = 400, int maxLines = 8)
     {
-        var n = notes.Replace("\r\n", "\n").Trim();
-        if (n.Length == 0) return null;
-        return n.Length <= max ? n : n[..max].TrimEnd() + " …";
+        if (string.IsNullOrWhiteSpace(notes)) return null;
+        var rawLines = notes.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var outLines = new List<string>();
+        bool more = false;
+        foreach (var raw in rawLines)
+        {
+            var t = raw.Trim();
+            if (t.Length == 0) continue;
+            t = Regex.Replace(t, @"^#{1,6}\s+", "");
+            bool bullet = Regex.IsMatch(t, @"^[-*+]\s+");
+            if (bullet) t = Regex.Replace(t, @"^[-*+]\s+", "");
+            t = Regex.Replace(t, @"\[([^\]]+)\]\([^)]*\)", "$1");
+            t = Regex.Replace(t, @"\*\*([^*]+)\*\*", "$1");
+            t = Regex.Replace(t, @"__([^_]+)__", "$1");
+            t = Regex.Replace(t, @"(?<!\*)\*([^*]+)\*(?!\*)", "$1");
+            t = Regex.Replace(t, @"https?://\S+", "");
+            t = Regex.Replace(t, @"\s{2,}", " ").Trim().TrimEnd(':', ' ');
+            if (t.Length == 0) continue;
+            if (Regex.IsMatch(t, @"^Full\s+Changelog\b", RegexOptions.IgnoreCase)) continue;
+            if (outLines.Count >= maxLines) { more = true; break; }
+            outLines.Add(bullet ? "• " + t : t);
+        }
+        if (outLines.Count == 0) return null;
+        var text = string.Join("\n", outLines);
+        if (text.Length > maxChars)
+        {
+            text = text[..maxChars].TrimEnd() + " …";
+            more = false; // bereits mit „ …“ gekürzt
+        }
+        else if (more) text += " …";
+        return text;
     }
 
     /// <summary>Erster 64-stelliger Hexwert aus einer .sha256-Datei („hash  datei“ oder nur hash).</summary>

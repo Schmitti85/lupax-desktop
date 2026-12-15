@@ -1,0 +1,22 @@
+# Changelog
+
+Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
+
+## 1.2.3
+- Update-Popup zeigt die echten Changelog-Punkte statt eines GitHub-Links.
+- Release-Workflow übernimmt den Abschnitt aus CHANGELOG.md als Release-Text.
+
+## 1.2.2
+- Stempelstatus steht farbig in der Kopfzeile neben „LUPAX“.
+- Kontostand groß und zentriert über der Wochenliste; im Kompaktmodus ausgeblendet.
+- Kein „seit …“ mehr im Mini-Fenster.
+
+## 1.2.1
+- Beim Umschalten des Kompaktmodus bleibt die Oberkante des Fensters stehen (nur Höhe ändert sich nach unten).
+
+## 1.2.0
+- Kompaktmodus: Wochenansicht ausblenden (Pfeil im Fenster oder Tray-Menü); Einstellung in settings.json.
+- Wochenansicht Mo–So inkl. leerer Wochenend-Zeilen; Wochensumme zählt Samstag und Sonntag mit.
+
+## 1.1.0
+- Erste öffentliche Release-Version mit Tray, Mini-Fenster, Pause, Startzeit und GitHub-Updates.

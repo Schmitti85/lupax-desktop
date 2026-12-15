@@ -1,23 +1,12 @@
 # Lupax Desktop
 
-**Version 1.2.2**
+**Version 1.2.3**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
 ## Changelog
 
-### 1.2.2
-- **Layout:** Stempelstatus (● Eingestempelt / Pause / …) steht farbig in der Kopfzeile neben „LUPAX“. Der Kontostand erscheint groß und zentriert über der Wochenliste und ist im Kompaktmodus ausgeblendet. Kein „seit …“ mehr im Mini-Fenster.
-
-### 1.2.1
-- **Kompaktmodus:** Beim Ein- und Ausklappen bleibt die Oberkante des Fensters stehen; es wächst und schrumpft nur nach unten (kein Verrutschen zur Taskleiste).
-
-### 1.2.0
-- **Kompaktmodus:** Wochenansicht ausblenden und Fenster niedriger machen. Umschalten über den Pfeil-Button oben rechts im Mini-Fenster (Tooltip „Kompaktmodus“ / „Wochenansicht anzeigen“) oder über den Menüpunkt **Kompaktmodus** im Tray. Die Einstellung bleibt in `settings.json` (`CompactMode`, Standard aus).
-- **Wochenansicht Mo–So:** Alle sieben Tage (inkl. Samstag und Sonntag). Leere Wochenend-Zeilen erscheinen gedämpft; die Wochensumme zählt Wochenend-Buchungen mit.
-
-### 1.1.0
-- Erste öffentliche Release-Version mit Tray, Mini-Fenster, Pause, Startzeit und GitHub-Updates.
+Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow übernimmt den Abschnitt der getaggten Version als GitHub-Release-Text; „Nach Updates suchen“ zeigt diese Punkte im Popup.
 
 ## Was die App kann
 
@@ -41,7 +30,7 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.2.2“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.2.3“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -91,7 +80,7 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
 ## Updates
 
 - **Nach Updates suchen …** im Rechtsklick-Menü fragt bei GitHub nach der neuesten Version: `https://github.com/Schmitti85/lupax-desktop/releases`. Dazu braucht es kein Konto und keinen Token.
-  - Gibt es eine neuere Version, erscheint „Version X verfügbar (du hast Y). Jetzt aktualisieren?“, bei kurzen Release-Notizen mit deren Text.
+  - Gibt es eine neuere Version, erscheint „Version X verfügbar (du hast Y). Jetzt aktualisieren?“ und darunter die kurzen Punkte aus dem Release-Text (CHANGELOG). Ohne brauchbaren Text entfällt dieser Block – es gibt keinen Changelog-Link.
   - Bei „Jetzt aktualisieren“ lädt die App `LupaxDesktop.exe` aus dem Release in den Temp-Ordner. Sie prüft die Größe und, falls das Release eine `LupaxDesktop.exe.sha256` enthält, die Prüfsumme.
   - Danach benennt sie die laufende EXE in `LupaxDesktop.old.exe` um, legt die neue an ihre Stelle und startet sie neu. Die alte Datei wird beim nächsten Start gelöscht. Pfad, Autostart und Einstellungen bleiben gleich.
   - Ist alles aktuell, kommt „Du hast die neueste Version (Y).“ Ohne Internet oder solange noch kein Release veröffentlicht ist, erscheint ein entsprechender Hinweis.
@@ -107,7 +96,7 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
-GitHub Actions führt dann die Tests aus und baut die EXE mit Version 1.2.0. Anschließend erstellt es das Release mit `LupaxDesktop.exe` und `LupaxDesktop.exe.sha256`. Die Version im Tag muss `vX.Y.Z` sein und höher als die installierte.
+GitHub Actions führt dann die Tests aus und baut die EXE. Anschließend erstellt es das Release mit `LupaxDesktop.exe`, `LupaxDesktop.exe.sha256` und dem passenden Abschnitt aus `CHANGELOG.md` (ohne `--generate-notes`). Fehlt `## X.Y.Z` in der Changelog-Datei, bricht der Build ab. Die Version im Tag muss `vX.Y.Z` sein und höher als die installierte.
 
 **Quellcode privat, Releases öffentlich:** Ein privates Repo hat auch private Releases, und die App fragt ohne Zugangsschlüssel. Für diesen Fall gibt es zwei Schritte:
 - Lege ein zweites, öffentliches Repo an, z. B. `Schmitti85/lupax-desktop-releases`. Setze im Code-Repo die Actions-Variable `RELEASES_REPO` und das Secret `RELEASES_TOKEN` (Fine-grained Token mit „Contents: Read and write“ nur für das Releases-Repo). Die Anleitung steht oben in `release.yml`.
