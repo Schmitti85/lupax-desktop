@@ -979,8 +979,15 @@ function weekRows(week, status, now) {
           brk += e.breakMs || 0;
         }
       }
-      const end = row.open ? "…" : hm(list.map(e => e.dateOut).sort().slice(-1)[0]);
-      row.times = hm(list[0].dateIn) + "–" + end;
+      // Laufend: „seit HH:mm“; abgeschlossen: „HH:mm–HH:mm“ (mehrere geschlossen: erster Start–letztes Ende).
+      if (!row.open) {
+        const lastOut = list.map(e => e.dateOut).filter(Boolean).sort().slice(-1)[0];
+        row.times = hm(list[0].dateIn) + "–" + hm(lastOut);
+      } else if (list.length === 1) {
+        row.times = "seit " + hm(list[0].dateIn);
+      } else {
+        row.times = list.map(e => e.dateOut ? hm(e.dateIn) + "–" + hm(e.dateOut) : "seit " + hm(e.dateIn)).join(", ");
+      }
       row.dur = hmShort(net);
       row.brk = "Pause " + hmShort(brk);
     }

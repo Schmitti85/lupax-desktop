@@ -174,8 +174,7 @@ public static class WeekLogic
                         brk += e.BreakMs ?? 0;
                     }
                 }
-                var end = row.Open ? "…" : Format.Hm(lst.Where(e => e.DateOut != null).Max(e => e.DateOut!.Value));
-                row.Times = Format.Hm(lst[0].DateIn) + "–" + end;
+                row.Times = FormatDayTimes(lst);
                 row.Dur = Format.HmShort(net);
                 row.Brk = "Pause " + Format.HmShort(brk);
             }
@@ -184,5 +183,61 @@ public static class WeekLogic
         // week.work enthält die offene Buchung nicht (duration 0).
         double sum = week?.WeekWorkMs != null ? week.WeekWorkMs.Value + openNet : sumClosed + openNet;
         return new WeekDisplay { Rows = outRows, SumMs = sum, Title = RangeTitle(mon) + " · " + Format.HmShort(sum) + " h" };
+    }
+
+    /// <summary>
+    /// Zeitspalte eines Tages: laufend „seit HH:mm“, abgeschlossen „HH:mm–HH:mm“.
+    /// Mehrere abgeschlossene Einträge: von erstem Start bis letztem Ende (wie bisher).
+    /// Gemischt/mehrere mit Offen: pro Eintrag, mit Komma getrennt.
+    /// </summary>
+    public static string FormatDayTimes(IReadOnlyList<WeekEntry> lst)
+    {
+        if (lst == null || lst.Count == 0) return "–";
+        bool anyOpen = false;
+        for (int i = 0; i < lst.Count; i++) if (lst[i].DateOut == null) { anyOpen = true; break; }
+        if (!anyOpen)
+            return Format.Hm(lst[0].DateIn) + "–" + Format.Hm(lst.Max(e => e.DateOut!.Value));
+        if (lst.Count == 1)
+            return "seit " + Format.Hm(lst[0].DateIn);
+        var parts = new List<string>(lst.Count);
+        foreach (var e in lst)
+        {
+            if (e.DateOut == null) parts.Add("seit " + Format.Hm(e.DateIn));
+            else parts.Add(Format.Hm(e.DateIn) + "–" + Format.Hm(e.DateOut.Value));
+        }
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// Offene Buchungen in der Wochenliste schließen (nach Gehen), damit die Anzeige sofort „HH:mm–HH:mm“ zeigt.
+    /// </summary>
+    public static void CloseOpenEntries(WeekData week, DateTimeOffset end, string? entryId = null)
+    {
+        if (week?.Rows == null) return;
+        foreach (var e in week.Rows)
+        {
+            if (e.DateOut != null) continue;
+            if (!string.IsNullOrEmpty(entryId) && !string.IsNullOrEmpty(e.Id) && e.Id != entryId) continue;
+            e.DateOut = end;
+            var brk = e.BreakMs ?? 0;
+            e.NetMs = Math.Max(0, (end - e.DateIn).TotalMilliseconds - brk);
+        }
+        week.WeekHasOpen = week.Rows.Any(x => x.DateOut == null);
+        week.WeekWorkMs = null; // Summe aus Einträgen neu berechnen
+        week.FetchedAt = end.ToUnixTimeMilliseconds();
+    }
+
+    /// <summary>Offene Buchung in die aktuelle Woche eintragen (nach Kommen), falls noch nicht vorhanden.</summary>
+    public static void EnsureOpenEntry(WeekData week, StampStatus status)
+    {
+        if (week?.Rows == null || status?.DateIn == null || !status.StampedIn) return;
+        if (week.Rows.Any(e => e.DateOut == null && (string.IsNullOrEmpty(status.Id) || string.IsNullOrEmpty(e.Id) || e.Id == status.Id)))
+            return;
+        var dk = Format.Ymd(status.DateIn.Value);
+        if (string.CompareOrdinal(dk, week.From) < 0 || string.CompareOrdinal(dk, week.To) > 0) return;
+        week.Rows.Add(new WeekEntry { Id = status.Id, DateIn = status.DateIn.Value, DateOut = null, NetMs = null, BreakMs = 0 });
+        week.WeekHasOpen = true;
+        week.WeekWorkMs = null;
+        week.FetchedAt = Js.NowMs;
     }
 }

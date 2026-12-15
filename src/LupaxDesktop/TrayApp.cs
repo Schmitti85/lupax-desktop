@@ -236,7 +236,15 @@ sealed class TrayApp : ApplicationContext
         {
             var r = await _svc.Toggle();
             if (r.Status != null) State = new AppState { Status = r.Status, Overtime = State.Overtime, SavedAt = Js.NowMs };
-            if (r.Ok) { SetFlash(r.Message, false); _tray.ShowBalloonTip(4000, "Lupax", r.Message, ToolTipIcon.Info); }
+            if (r.Ok)
+            {
+                SetFlash(r.Message, false);
+                _tray.ShowBalloonTip(4000, "Lupax", r.Message, ToolTipIcon.Info);
+                // Sofort gepatchte Woche anzeigen (seit … → HH:mm–HH:mm), dann im Hintergrund neu laden.
+                WeekOffset = 0;
+                Week = _svc.CachedWeek(0) ?? Week;
+                WeekFromCache = Week != null;
+            }
             else if (!r.AuthFailed) hint = r.Message;   // Hinweise/Fehler als Popup statt abgeschnitten in der Statuszeile
             if (r.AuthFailed) PromptLoginAfterAuthFailure();
             WeekOffset = 0;
@@ -280,7 +288,14 @@ sealed class TrayApp : ApplicationContext
         {
             var r = await _svc.ClockInAt(start.Value);
             if (r.Status != null) State = new AppState { Status = r.Status, Overtime = State.Overtime, SavedAt = Js.NowMs };
-            if (r.Ok) { SetFlash(r.Message, false); _tray.ShowBalloonTip(4000, "Lupax", r.Message, ToolTipIcon.Info); }
+            if (r.Ok)
+            {
+                SetFlash(r.Message, false);
+                _tray.ShowBalloonTip(4000, "Lupax", r.Message, ToolTipIcon.Info);
+                WeekOffset = 0;
+                Week = _svc.CachedWeek(0) ?? Week;
+                WeekFromCache = Week != null;
+            }
             else if (!r.AuthFailed) hint = r.Message;   // Hinweise/Fehler als Popup statt abgeschnitten in der Statuszeile
             if (r.AuthFailed) PromptLoginAfterAuthFailure();
             WeekOffset = 0;

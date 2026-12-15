@@ -435,6 +435,61 @@ public class ApiTests
     }
 
     [Fact]
+    public void FormatDayTimes_Running_Finished_And_Multiple()
+    {
+        var tz = TimeSpan.FromHours(1);
+        var open = new WeekEntry { Id = "1", DateIn = new DateTimeOffset(2026, 12, 15, 8, 34, 0, tz), DateOut = null };
+        Assert.Equal("seit 08:34", WeekLogic.FormatDayTimes(new[] { open }));
+
+        var closed = new WeekEntry
+        {
+            Id = "2",
+            DateIn = new DateTimeOffset(2026, 12, 15, 8, 34, 0, tz),
+            DateOut = new DateTimeOffset(2026, 12, 15, 16, 10, 0, tz),
+            NetMs = 7.5 * 3600000,
+        };
+        Assert.Equal("08:34–16:10", WeekLogic.FormatDayTimes(new[] { closed }));
+
+        var a = new WeekEntry { Id = "a", DateIn = new DateTimeOffset(2026, 12, 15, 8, 30, 0, tz), DateOut = new DateTimeOffset(2026, 12, 15, 12, 0, 0, tz), NetMs = 3.5 * 3600000 };
+        var b = new WeekEntry { Id = "b", DateIn = new DateTimeOffset(2026, 12, 15, 13, 0, 0, tz), DateOut = new DateTimeOffset(2026, 12, 15, 17, 45, 0, tz), NetMs = 4.75 * 3600000 };
+        Assert.Equal("08:30–17:45", WeekLogic.FormatDayTimes(new[] { a, b })); // alle zu: Spanne
+
+        var c = new WeekEntry { Id = "c", DateIn = new DateTimeOffset(2026, 12, 15, 13, 0, 0, tz), DateOut = null };
+        Assert.Equal("08:30–12:00, seit 13:00", WeekLogic.FormatDayTimes(new[] { a, c }));
+    }
+
+    [Fact]
+    public void WeekRows_RunningShowsSeit_And_CloseOpenEntries_UpdatesTimes()
+    {
+        var tz = TimeSpan.FromHours(1);
+        var now = new DateTimeOffset(2026, 12, 15, 10, 0, 0, tz); // Di
+        var mon = Format.WeekMondayFor(0, now);
+        var week = new WeekData
+        {
+            Key = Format.Ymd(mon), From = Format.Ymd(mon), To = Format.Ymd(mon.AddDays(6)),
+            Rows =
+            [
+                new WeekEntry { Id = "9", DateIn = new DateTimeOffset(2026, 12, 15, 8, 34, 0, tz), DateOut = null, BreakMs = 0 },
+            ],
+            WeekHasOpen = true,
+        };
+        var status = new StampStatus { StampedIn = true, Id = "9", DateIn = week.Rows[0].DateIn, Since = week.Rows[0].DateIn, NetMs = 0 };
+        var disp = WeekLogic.WeekRows(week, status, now);
+        var today = disp.Rows.Single(r => r.Today);
+        Assert.True(today.Open);
+        Assert.Equal("seit 08:34", today.Times);
+        Assert.True(today.Dur != "–"); // läuft mit (LiveNet)
+
+        var end = new DateTimeOffset(2026, 12, 15, 16, 10, 0, tz);
+        WeekLogic.CloseOpenEntries(week, end, "9");
+        Assert.False(week.WeekHasOpen);
+        Assert.Equal(end, week.Rows[0].DateOut);
+        var after = WeekLogic.WeekRows(week, new StampStatus { StampedIn = false }, now);
+        Assert.Equal("08:34–16:10", after.Rows.Single(r => r.Today).Times);
+        Assert.False(after.Rows.Single(r => r.Today).Open);
+    }
+
+    [Fact]
     public void WeekRange_And_FetchParams_AreMonToSun()
     {
         var now = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.FromHours(1)); // Di

@@ -105,11 +105,7 @@ public class LupaxService
             Store.Cache.Status = r.Status;
             Store.Cache.SavedAt = Js.NowMs;
         }
-        if (r.Ok)
-        {
-            // Aktuelle Woche hat sich geändert: beim nächsten Laden neu holen.
-            Store.Cache.Weeks.Remove(Format.Ymd(Format.WeekMondayFor(0)));
-        }
+        if (r.Ok) PatchCurrentWeekAfterStamp(r.Status);
         Store.SaveCache();
         return r;
     });
@@ -121,7 +117,7 @@ public class LupaxService
         if (api == null) return new ToggleResult { Ok = false, Message = "Bitte zuerst anmelden." };
         var r = await api.ClockInAt(start).ConfigureAwait(false);
         if (r.Status != null) { Store.Cache.Status = r.Status; Store.Cache.SavedAt = Js.NowMs; }
-        if (r.Ok) Store.Cache.Weeks.Remove(Format.Ymd(Format.WeekMondayFor(0)));
+        if (r.Ok) PatchCurrentWeekAfterStamp(r.Status);
         Store.SaveCache();
         return r;
     });
@@ -137,10 +133,24 @@ public class LupaxService
             Store.Cache.Status = r.Status;
             Store.Cache.SavedAt = Js.NowMs;
         }
-        if (r.Ok) Store.Cache.Weeks.Remove(Format.Ymd(Format.WeekMondayFor(0)));
+        // Pause ändert die Wochenzeiten nicht strukturell; Cache behalten.
         Store.SaveCache();
         return r;
     });
+
+    /// <summary>
+    /// Wochen-Cache sofort anpassen (Anzeige ohne Warten auf Reload): Gehen schließt offene Zeilen,
+    /// Kommen trägt eine offene Zeile ein. Anschließend holt Refresh die Server-Daten nach.
+    /// </summary>
+    void PatchCurrentWeekAfterStamp(StampStatus? status)
+    {
+        var key = Format.Ymd(Format.WeekMondayFor(0));
+        if (!Store.Cache.Weeks.TryGetValue(key, out var week) || week == null) return;
+        if (status?.StampedIn == true)
+            WeekLogic.EnsureOpenEntry(week, status);
+        else
+            WeekLogic.CloseOpenEntries(week, Js.Now(), status?.Id);
+    }
 
     /// <summary>Gespeicherte Woche zum Abstand (oder null).</summary>
     public WeekData? CachedWeek(int offset)

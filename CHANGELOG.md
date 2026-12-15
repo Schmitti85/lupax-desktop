@@ -2,6 +2,10 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.2.6
+- Laufende Buchung in der Wochenansicht als „seit HH:mm“ statt „HH:mm–…“.
+- Nach Gehen erscheint die Endzeit sofort in der Wochenzeile (Cache-Patch, ohne auf den 60‑s-Refresh zu warten).
+
 ## 1.2.5
 - Ohne Anheften kein Auto-Hide mehr: das Fenster bleibt stehen und geht nur hinter andere Fenster.
 - „Immer im Vordergrund“ steuert nur TopMost. Tray-Linksklick blendet das Vordergrundfenster aus bzw. holt es nach vorne.
