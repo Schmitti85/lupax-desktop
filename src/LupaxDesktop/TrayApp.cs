@@ -42,6 +42,7 @@ sealed class TrayApp : ApplicationContext
     public bool NeedsSetup => !_svc.HasCredentials;
 
     DateTime _lastAccount = DateTime.MinValue, _lastWeekLoad = DateTime.MinValue, _windowHiddenAt = DateTime.MinValue;
+    DateTime _lastDeactivatedAt = DateTime.MinValue;
     bool _refreshAgain, _refreshAgainFull, _loginOpen, _authPrompted, _exiting;
     int _weekReq;
     string _lastTip = "";
@@ -499,12 +500,39 @@ sealed class TrayApp : ApplicationContext
 
     // ------------------------------------------------------------ Fenster
 
+    /// <summary>Vom Mini-Fenster: Fokusverlust (ohne Auto-Hide). Für Tray-Klick-Erkennung.</summary>
+    public void NotifyWindowDeactivated()
+    {
+        _lastDeactivatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// Tray-Linksklick: Vordergrund → ausblenden; sonst anzeigen/nach vorne.
+    /// Der Tray-Klick deaktiviert das Fenster oft zuerst (~300 ms).
+    /// </summary>
     public void ToggleWindow()
     {
-        if (_win.Visible) { _win.Hide(); return; }
-        // Klick aufs Tray-Symbol hat das Fenster gerade erst durch Fokusverlust geschlossen -> nicht gleich wieder öffnen.
-        if ((DateTime.Now - _windowHiddenAt).TotalMilliseconds < 600) return;
+        bool visible = _win.Visible;
+        bool foreground = visible && IsWindowForeground();
+        double? msDeact = visible ? (DateTime.UtcNow - _lastDeactivatedAt).TotalMilliseconds : null;
+        if (TrayWindowToggle.Decide(visible, foreground, msDeact) == TrayClickAction.Hide)
+        {
+            try { SaveWindowPosition(_win.Location, Screen.FromControl(_win).DeviceName); } catch { }
+            _win.Hide();
+            return;
+        }
         ShowWindow();
+    }
+
+    bool IsWindowForeground()
+    {
+        try
+        {
+            if (!_win.Visible || _win.IsDisposed) return false;
+            if (Form.ActiveForm == _win) return true;
+            return Native.GetForegroundWindow() == _win.Handle;
+        }
+        catch { return false; }
     }
 
     public void ShowWindow()
@@ -514,6 +542,8 @@ sealed class TrayApp : ApplicationContext
         if (WeekOffset != 0 && !_win.Visible && (DateTime.Now - _windowHiddenAt > TimeSpan.FromHours(2) || _windowHiddenAt.Date != DateTime.Today))
             WeekOffset = 0;
         if (WeekOffset == 0) { Week = _svc.CachedWeek(0) ?? Week; }
+        if (_win.WindowState == FormWindowState.Minimized)
+            _win.WindowState = FormWindowState.Normal;
         _win.ShowNearTray();
         _ = RefreshAsync(false);
         _ = LoadWeekAsync(WeekOffset, false);

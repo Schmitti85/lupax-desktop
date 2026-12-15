@@ -223,12 +223,12 @@ sealed class MiniWindow : Form
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
-        if (HoldOpen > 0 || OwnedForms.Any(f => f.Visible)) return;
-        if (!_app.AlwaysOnTop && Visible)
+        // Kein Auto-Hide mehr: „Anheften“ steuert nur TopMost. Position merken.
+        if (Visible)
         {
-            _app.SaveWindowPosition(Location, Screen.FromControl(this).DeviceName);
-            Hide();
+            try { _app.SaveWindowPosition(Location, Screen.FromControl(this).DeviceName); } catch { }
         }
+        _app.NotifyWindowDeactivated();
     }
 
     protected override void OnResizeEnd(EventArgs e)
@@ -311,8 +311,8 @@ sealed class MiniWindow : Form
     {
         Hit.Theme => "Darstellung: " + ThemeModes.Name(_app.ThemeMode) + " – klicken für " + ThemeModes.Name(ThemeModes.Next(_app.ThemeMode)),
         Hit.Compact => _app.CompactMode ? "Wochenansicht anzeigen" : "Kompaktmodus",
-        Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (klicken zum Ausschalten)" : "Immer im Vordergrund",
-        Hit.Close => "Ausblenden (Esc)",
+        Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (über anderen Fenstern)" : "Immer im Vordergrund (Anheften)",
+        Hit.Close => "In die Taskleiste ausblenden (Esc)",
         Hit.Msg => _msgFull != null ? _msgFull + "\n(klicken für den ganzen Hinweis)" : null,
         Hit.Status => _statusFull,
         Hit.Title => _titleFull,

@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.2.4**
+**Version 1.2.5**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -30,7 +30,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.2.4“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.2.5“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -56,9 +56,10 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
   - Ohne gespeicherte Position erscheint das Fenster unten rechts über der Taskleiste.
-  - Du kannst es an einer freien Stelle verschieben; die Position wird gemerkt (auch ohne „Immer im Vordergrund“) und gilt für Tray-Klick und Neustart – auch auf einem zweiten Monitor.
+  - Du kannst es an einer freien Stelle verschieben; die Position wird gemerkt und gilt für Tray-Klick und Neustart – auch auf einem zweiten Monitor.
   - Ist der Monitor weg, öffnet es wieder unten rechts am Hauptbildschirm; sonst wird nur in den sichtbaren Bereich geklemmt.
-  - Es verschwindet, sobald du woanders hinklickst, außer „Immer im Vordergrund“ ist an.
+  - **Immer im Vordergrund** (Anheften) hält das Fenster nur über anderen Fenstern (TopMost). Ohne Anheften bleibt es sichtbar und rutscht hinter andere Fenster, wenn du woanders hinklickst – es blendet sich nicht mehr von selbst aus.
+  - **Tray-Linksklick:** Vordergrundfenster ausblenden; sonst anzeigen bzw. nach vorne holen. × und Esc blenden in die Taskleiste aus.
 - **Aktualisierung der Daten:**
   - Der Status wird automatisch alle 60 Sekunden und beim Öffnen des Fensters neu geladen. Im Fenster lädt F5 sofort neu.
   - Wochen werden gespeichert, Blättern zeigt sie deshalb sofort an. Nachgeladen wird im Hintergrund.

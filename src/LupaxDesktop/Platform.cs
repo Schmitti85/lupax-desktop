@@ -56,6 +56,7 @@ static class Native
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 
     public const int WM_NCLBUTTONDOWN = 0xA1;
     public const int HTCAPTION = 2;
