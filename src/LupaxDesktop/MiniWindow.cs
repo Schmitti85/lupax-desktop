@@ -394,6 +394,22 @@ sealed class MiniWindow : Form
         g.FillPath(hb, hp);
     }
 
+    /// <summary>
+    /// Glyph (wie 1.2.6: ▶ ■ ❚❚) + Text als eine Gruppe horizontal/vertikal zentriert; fester DPI-Abstand.
+    /// </summary>
+    void DrawCenteredGlyphLabel(Graphics g, Rectangle r, string glyph, string text, Font font, Color color)
+    {
+        int gap = Math.Max(1, S(5));
+        int gw = TextW(glyph, font);
+        int tw = TextW(text, font);
+        int total = gw + gap + tw;
+        int x = r.X + Math.Max(0, (r.Width - total) / 2);
+        var gr = new Rectangle(x, r.Y, gw, r.Height);
+        var tr = new Rectangle(x + gw + gap, r.Y, tw + S(2), r.Height);
+        TextRenderer.DrawText(g, glyph, font, gr, color, TfCenter);
+        TextRenderer.DrawText(g, text, font, tr, color, TfLeft);
+    }
+
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
@@ -627,13 +643,10 @@ sealed class MiniWindow : Form
                     Txt("Anmelden", _fButton, main, th.BtnText, TfCenter);
                 else
                 {
-                    string glyph = stampedIn ? FluentIcons.Stop : FluentIcons.Play;
+                    // Glyphen wie in 1.2.6 (kein Fluent); Icon+Text als Gruppe zentriert
+                    string glyph = stampedIn ? "■" : "▶";
                     string label = stampedIn ? "Gehen" : "Kommen";
-                    int iw = S(22);
-                    var iconR = new Rectangle(main.X + main.Width / 2 - S(52), main.Y, iw, main.Height);
-                    var textR = new Rectangle(iconR.Right + S(4), main.Y, S(80), main.Height);
-                    Txt(glyph, _fClock, iconR, th.BtnText, TfCenter);
-                    Txt(label, _fButton, textR, th.BtnText, TfLeft);
+                    DrawCenteredGlyphLabel(g, main, glyph, label, _fButton, th.BtnText);
                 }
 
                 if (split)
@@ -647,13 +660,9 @@ sealed class MiniWindow : Form
                         Txt("…", _fButtonSmall, brk, th.BtnText, TfCenter);
                     else
                     {
-                        string g2 = onBreak ? FluentIcons.Play : FluentIcons.Pause;
-                        string pl = onBreak ? "Weiter" : "Pause";
-                        int iw = S(18);
-                        var iconR = new Rectangle(brk.X + S(8), brk.Y, iw, brk.Height);
-                        var textR = new Rectangle(iconR.Right + S(2), brk.Y, brk.Width - iw - S(12), brk.Height);
-                        Txt(g2, _fIcon, iconR, th.BtnText, TfCenter);
-                        Txt(pl, _fButtonSmall, textR, th.BtnText, TfLeft);
+                        string glyph = onBreak ? "▶" : "❚❚";
+                        string label = onBreak ? "Weiter" : "Pause";
+                        DrawCenteredGlyphLabel(g, brk, glyph, label, _fButtonSmall, th.BtnText);
                     }
                 }
             }
