@@ -524,7 +524,6 @@ sealed class TrayApp : ApplicationContext
     public void SetAlwaysOnTop(bool on)
     {
         Store.Settings.AlwaysOnTop = on;
-        if (!on) { Store.Settings.WindowLeft = null; Store.Settings.WindowTop = null; }
         Store.SaveSettings();
         _win.ApplyTopMost();
     }
@@ -546,11 +545,12 @@ sealed class TrayApp : ApplicationContext
         ThemeApply.Menu(_menu, CurrentTheme);
     }
 
-    public void SaveWindowPosition(Point p)
+    /// <summary>Fensterposition merken (angeheftet und nicht); für Tray-Klick und Neustart.</summary>
+    public void SaveWindowPosition(Point p, string? screenDeviceName = null)
     {
-        if (!AlwaysOnTop) return;
         Store.Settings.WindowLeft = p.X;
         Store.Settings.WindowTop = p.Y;
+        if (screenDeviceName != null) Store.Settings.WindowScreen = screenDeviceName;
         Store.SaveSettings();
     }
 

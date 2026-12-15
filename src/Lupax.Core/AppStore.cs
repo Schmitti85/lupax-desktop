@@ -30,9 +30,11 @@ public class AppSettings
     public string? LastUpdateCheck { get; set; }
     /// <summary>Nur für Tests: andere API-Adresse (z. B. http://127.0.0.1:18791/api). Leer = Lupax.</summary>
     public string? ApiBase { get; set; }
-    /// <summary>Selbst verschobene Fensterposition (nur bei „Immer im Vordergrund“).</summary>
+    /// <summary>Zuletzt gezogene Fensterposition (auch ohne „Immer im Vordergrund“; fehlend = Standard unten rechts).</summary>
     public int? WindowLeft { get; set; }
     public int? WindowTop { get; set; }
+    /// <summary>DeviceName des Monitors zur gespeicherten Position (optional, für Multi-Monitor).</summary>
+    public string? WindowScreen { get; set; }
     /// <summary>Fenster beim Start zeigen (wenn es beim Beenden angeheftet und offen war).</summary>
     public bool ShowWindowOnStart { get; set; }
 }

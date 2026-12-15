@@ -2,6 +2,10 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.2.4
+- Fenster merkt sich die gezogene Position (auch ohne „Immer im Vordergrund“) und öffnet dort wieder – auch nach Neustart und auf dem zweiten Monitor.
+- Nur wenn der Monitor weg ist, erscheint das Fenster wieder unten rechts am Hauptbildschirm; sonst wird bei Randüberschreitung nur geklemmt.
+
 ## 1.2.3
 - Update-Popup zeigt die echten Changelog-Punkte statt eines GitHub-Links.
 - Release-Workflow übernimmt den Abschnitt aus CHANGELOG.md als Release-Text.

@@ -25,7 +25,6 @@ sealed class MiniWindow : Form
     readonly ToolTip _tip = new() { InitialDelay = 400, ReshowDelay = 200, AutoPopDelay = 6000 };
     Font _fClock = null!, _fButtonSmall = null!, _fHeadSmall = null!, _fBrand = null!, _fStatus = null!, _fKonto = null!, _fSmall = null!, _fTime = null!, _fButton = null!, _fHead = null!, _fRow = null!, _fRowBold = null!, _fIcon = null!, _fNav = null!;
     int _fontDpi;
-    bool _placedByUser;
 
     public bool AllowClose { get; set; }
     /// <summary>&gt; 0: ein Dialog/Popup liegt davor – Fenster nicht bei Fokusverlust ausblenden.</summary>
@@ -53,6 +52,7 @@ sealed class MiniWindow : Form
         EnsureFonts();
         Size = new Size(S(LogicalWidth), S(440));
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
     float K => DeviceDpi / 96f;
@@ -132,7 +132,7 @@ sealed class MiniWindow : Form
     {
         ApplyTopMost();
         UpdateLayoutSize();
-        Place(Screen.FromPoint(Cursor.Position));
+        ApplySavedOrDefaultPlacement(preferCursorScreen: true);
         if (!Visible) Show();
         Activate();
     }
@@ -140,35 +140,47 @@ sealed class MiniWindow : Form
     public void ApplyTopMost()
     {
         TopMost = _app.AlwaysOnTop;
-        if (!_app.AlwaysOnTop) _placedByUser = false;
         Invalidate();
     }
 
-    void Place(Screen screen)
+    static ScreenArea ToArea(Screen s) =>
+        new(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height, s.Primary, s.DeviceName);
+
+    IReadOnlyList<ScreenArea> AllScreenAreas() => Screen.AllScreens.Select(ToArea).ToList();
+
+    /// <summary>
+    /// Gespeicherte Position wiederherstellen (angeheftet oder nicht); sonst unten rechts
+    /// am Cursor-/Primary-Monitor. Ungültige Speicherposition (Monitor weg) → Fallback.
+    /// </summary>
+    void ApplySavedOrDefaultPlacement(bool preferCursorScreen)
     {
         var st = _app.Store.Settings;
-        if (_app.AlwaysOnTop && st.WindowLeft is int l && st.WindowTop is int t)
+        var screens = AllScreenAreas();
+        ScreenArea? pref = null;
+        if (preferCursorScreen)
         {
-            var r = new Rectangle(l, t, Width, Height);
-            var scr = Screen.FromRectangle(r).WorkingArea;
-            if (scr.IntersectsWith(r))
-            {
-                int x = Math.Max(scr.Left, Math.Min(l, scr.Right - Width));
-                int y = Math.Max(scr.Top, Math.Min(t, scr.Bottom - Height));
-                Location = new Point(x, y);
-                _placedByUser = true;
-                return;
-            }
+            try { pref = ToArea(Screen.FromPoint(Cursor.Position)); } catch { }
         }
-        _placedByUser = false;
-        var wa = screen.WorkingArea;
-        var b = screen.Bounds;
-        int m = S(12);
-        int px = wa.Right - Width - m;
-        int py = wa.Bottom - Height - m;
-        if (wa.Left > b.Left) px = wa.Left + m;   // Taskleiste links
-        if (wa.Top > b.Top) py = wa.Top + m;      // Taskleiste oben
-        Location = new Point(Math.Max(wa.Left, px), Math.Max(wa.Top, py));
+        var r = WindowPlacement.Resolve(
+            st.WindowLeft, st.WindowTop, Width, Height, screens,
+            preferredFallback: pref, savedDeviceName: st.WindowScreen, margin: S(12),
+            headerHeight: S(WindowPlacement.DefaultHeaderHeight));
+        Location = new Point(r.X, r.Y);
+    }
+
+    void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        try
+        {
+            if (IsDisposed) return;
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed) return;
+                ApplySavedOrDefaultPlacement(preferCursorScreen: false);
+                if (Visible) _app.SaveWindowPosition(Location, Screen.FromControl(this).DeviceName);
+            }));
+        }
+        catch { }
     }
 
     /// <summary>Neu zeichnen; bei geänderter Höhe (Kompaktmodus / 7 Tage) Größe anpassen.</summary>
@@ -195,24 +207,34 @@ sealed class MiniWindow : Form
         // Size kann unter manchen DPI/WM-Bedingungen die Position anfassen – explizit zurücksetzen.
         Location = new Point(left, top);
         if (!Visible) return;
-        var wa = Screen.FromControl(this).WorkingArea;
-        if (Bottom > wa.Bottom)
-            Top = Math.Max(wa.Top, wa.Bottom - Height);
-        if (_placedByUser && (Left != left || Top != top))
-            _app.SaveWindowPosition(Location);
+        var screens = AllScreenAreas();
+        var host = WindowPlacement.FindHost(screens, Left, Top, Width, Height, S(WindowPlacement.DefaultHeaderHeight), _app.Store.Settings.WindowScreen)
+                   ?? WindowPlacement.FindHost(screens, Left, Top, Width, Height, S(WindowPlacement.DefaultHeaderHeight));
+        if (host != null)
+        {
+            var c = WindowPlacement.Clamp(Left, Top, Width, Height, host.Value);
+            // Oberkante möglichst halten: nur Y anpassen wenn nötig (Expand über unteren Rand).
+            if (c.Y != Top || c.X != Left) Location = new Point(c.X, c.Y);
+        }
+        if (Left != left || Top != top)
+            _app.SaveWindowPosition(Location, Screen.FromControl(this).DeviceName);
     }
 
     protected override void OnDeactivate(EventArgs e)
     {
         base.OnDeactivate(e);
         if (HoldOpen > 0 || OwnedForms.Any(f => f.Visible)) return;
-        if (!_app.AlwaysOnTop && Visible) Hide();
+        if (!_app.AlwaysOnTop && Visible)
+        {
+            _app.SaveWindowPosition(Location, Screen.FromControl(this).DeviceName);
+            Hide();
+        }
     }
 
     protected override void OnResizeEnd(EventArgs e)
     {
         base.OnResizeEnd(e);
-        if (_app.AlwaysOnTop) { _placedByUser = true; _app.SaveWindowPosition(Location); }
+        _app.SaveWindowPosition(Location, Screen.FromControl(this).DeviceName);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -237,6 +259,7 @@ sealed class MiniWindow : Form
         if (disposing)
         {
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             _tip.Dispose();
             foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         }

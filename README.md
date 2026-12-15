@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.2.3**
+**Version 1.2.4**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -30,7 +30,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.2.3“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.2.4“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -55,9 +55,10 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Oben rechts: Kompakt-Pfeil, Sonne/Mond/Bildschirm = Darstellung, Stecknadel = „Immer im Vordergrund“, × = ausblenden.
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
-  - Das Fenster erscheint unten rechts über der Taskleiste.
+  - Ohne gespeicherte Position erscheint das Fenster unten rechts über der Taskleiste.
+  - Du kannst es an einer freien Stelle verschieben; die Position wird gemerkt (auch ohne „Immer im Vordergrund“) und gilt für Tray-Klick und Neustart – auch auf einem zweiten Monitor.
+  - Ist der Monitor weg, öffnet es wieder unten rechts am Hauptbildschirm; sonst wird nur in den sichtbaren Bereich geklemmt.
   - Es verschwindet, sobald du woanders hinklickst, außer „Immer im Vordergrund“ ist an.
-  - Angeheftet kannst du es an einer freien Stelle mit der Maus verschieben. Die Position wird gemerkt.
 - **Aktualisierung der Daten:**
   - Der Status wird automatisch alle 60 Sekunden und beim Öffnen des Fensters neu geladen. Im Fenster lädt F5 sofort neu.
   - Wochen werden gespeichert, Blättern zeigt sie deshalb sofort an. Nachgeladen wird im Hintergrund.
@@ -121,7 +122,7 @@ Alles liegt im Ordner `%APPDATA%\Lupax Desktop\`, also `C:\Users\<du>\AppData\Ro
 
 | Datei | Inhalt |
 |---|---|
-| `settings.json` | Die E-Mail steht im Klartext. Passwort und Lupax-Token sind **verschlüsselt** (Windows-DPAPI, nur für dein Windows-Konto auf diesem PC lesbar). Außerdem gewählte Organisation, „Immer im Vordergrund“, Kompaktmodus (`CompactMode`), Darstellung (`ThemeMode`: system, light oder dark) und Fensterposition. |
+| `settings.json` | Die E-Mail steht im Klartext. Passwort und Lupax-Token sind **verschlüsselt** (Windows-DPAPI, nur für dein Windows-Konto auf diesem PC lesbar). Außerdem gewählte Organisation, „Immer im Vordergrund“, Kompaktmodus (`CompactMode`), Darstellung (`ThemeMode`: system, light oder dark) und Fensterposition (`WindowLeft`/`WindowTop`/`WindowScreen`). |
 | `cache.json` | Letzter Status, Kontostand und gespeicherte Wochen für die Offline-Anzeige und schnelles Blättern. Wochen, die älter als 400 Tage sind, werden gelöscht. |
 | `fehler.log` | Nur technische Fehlermeldungen, ohne Zugangsdaten. |
 
