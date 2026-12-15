@@ -173,29 +173,31 @@ sealed class MiniWindow : Form
     public void UpdateView()
     {
         if (IsDisposed) return;
-        int oldH = Height;
+        // Nur Höhe ändern – Position nicht neu setzen (kein Place/Tray-Reposition).
         UpdateLayoutSize();
-        // Tray-Position: nach Höhenwechsel neu unten rechts ausrichten.
-        if (Visible && Height != oldH && !_placedByUser) Place(Screen.FromControl(this));
         Invalidate();
     }
 
+    /// <summary>
+    /// Fensterhöhe an den Inhalt anpassen. Location.X/Y bleiben gleich (Oberkante fest);
+    /// nur wenn das Expandieren unter die WorkingArea schieben würde, nach oben klemmen.
+    /// </summary>
     void UpdateLayoutSize()
     {
         EnsureFonts();
         int h = S(Render(null));
         var sz = new Size(S(LogicalWidth), h);
         if (Size == sz) return;
-        int oldBottom = Bottom;
+        int left = Left, top = Top;
         Size = sz;
-        if (!Visible || !_placedByUser) return;
-        // Angepinnt: Unterkante festhalten (Kompaktmodus), nicht nach oben von der Taskleiste wegspringen.
+        // Size kann unter manchen DPI/WM-Bedingungen die Position anfassen – explizit zurücksetzen.
+        Location = new Point(left, top);
+        if (!Visible) return;
         var wa = Screen.FromControl(this).WorkingArea;
-        int y = oldBottom - Height;
-        Top = Math.Max(wa.Top, Math.Min(y, wa.Bottom - Height));
-        if (Right > wa.Right) Left = Math.Max(wa.Left, wa.Right - Width);
-        if (Left < wa.Left) Left = wa.Left;
-        _app.SaveWindowPosition(Location);
+        if (Bottom > wa.Bottom)
+            Top = Math.Max(wa.Top, wa.Bottom - Height);
+        if (_placedByUser && (Left != left || Top != top))
+            _app.SaveWindowPosition(Location);
     }
 
     protected override void OnDeactivate(EventArgs e)

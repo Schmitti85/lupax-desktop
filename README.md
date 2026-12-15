@@ -1,10 +1,13 @@
 # Lupax Desktop
 
-**Version 1.2.0**
+**Version 1.2.1**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
 ## Changelog
+
+### 1.2.1
+- **Kompaktmodus:** Beim Ein- und Ausklappen bleibt die Oberkante des Fensters stehen; es wächst und schrumpft nur nach unten (kein Verrutschen zur Taskleiste).
 
 ### 1.2.0
 - **Kompaktmodus:** Wochenansicht ausblenden und Fenster niedriger machen. Umschalten über den Pfeil-Button oben rechts im Mini-Fenster (Tooltip „Kompaktmodus“ / „Wochenansicht anzeigen“) oder über den Menüpunkt **Kompaktmodus** im Tray. Die Einstellung bleibt in `settings.json` (`CompactMode`, Standard aus).
@@ -35,7 +38,7 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.2.0“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.2.1“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links.
