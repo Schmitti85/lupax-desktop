@@ -1,10 +1,13 @@
 # Lupax Desktop
 
-**Version 1.2.1**
+**Version 1.2.2**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
 ## Changelog
+
+### 1.2.2
+- **Layout:** Stempelstatus (● Eingestempelt / Pause / …) steht farbig in der Kopfzeile neben „LUPAX“. Der Kontostand erscheint groß und zentriert über der Wochenliste und ist im Kompaktmodus ausgeblendet. Kein „seit …“ mehr im Mini-Fenster.
 
 ### 1.2.1
 - **Kompaktmodus:** Beim Ein- und Ausklappen bleibt die Oberkante des Fensters stehen; es wächst und schrumpft nur nach unten (kein Verrutschen zur Taskleiste).
@@ -38,11 +41,10 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.2.1“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.2.2“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
-  - „LUPAX“ oben links.
-  - Status mit Arbeitszeitkonto, z. B. „● Eingestempelt · Konto +3:30 h“, rechts daneben „seit 13:17 Uhr“.
+  - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
   - Große, sekündlich laufende Arbeitszeit (h:mm:ss, ohne Pausen). Während einer Pause bleibt sie stehen und wird gelb.
   - Großer Button **Kommen** (grün, volle Breite). Eingestempelt teilt sich die Zeile: **Gehen** (rot, 2/3) und **Pause** (1/3). Während einer Pause heißt der kleine Button **Weiter** (orange) und beendet die Pause. Ein Klick reicht. Während einer Anfrage sind beide Buttons gesperrt.
   - **Vergessen einzustempeln?** Ausgestempelt sitzt rechts neben „Kommen“ ein kleiner Uhr-Button. Gleiches gibt es im Rechtsklick-Menü als „Kommen mit Startzeit …“.
@@ -56,11 +58,11 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
     - Ist eine Zeile im Fenster zu lang, wird sie mit „…“ gekürzt; der volle Text steht im Tooltip. Eine gekürzte Meldungszeile lässt sich anklicken und öffnet das Popup.
   - Nach dem Start bzw. Ende einer Pause erscheint eine Windows-Meldung, z. B. „Pause seit 12:00“ oder „Pause beendet – 0:30 h“.
   - **Gehen** während einer Pause beendet zuerst die Pause, wie im Widget.
-  - Darunter die Woche **Mo–So**, z. B. „KW 50 · 07.–13. Dez · 33:15 h“:
+  - Darunter (nur Vollansicht) der **Kontostand** groß und zentriert, z. B. „Konto +3:30 h“, und die Woche **Mo–So**, z. B. „KW 50 · 07.–13. Dez · 33:15 h“:
     - Rechts daneben stehen fest ◀ Heute ▶. Mit den Pfeilen blätterst du, „Heute“ springt zur aktuellen Woche zurück. In der aktuellen Woche ist „Heute“ blass.
     - Du kannst bis zu 52 Wochen zurück, aber nicht in die Zukunft.
     - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
-  - **Kompaktmodus:** blendet die Wochenansicht aus und macht das Fenster niedriger (Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung (▴ = kompakt, ▾ = Woche zeigen) oder über das Tray-Menü.
+  - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung (▴ = kompakt, ▾ = Woche zeigen) oder über das Tray-Menü. Die Oberkante bleibt stehen.
   - Oben rechts: Kompakt-Pfeil, Sonne/Mond/Bildschirm = Darstellung, Stecknadel = „Immer im Vordergrund“, × = ausblenden.
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**

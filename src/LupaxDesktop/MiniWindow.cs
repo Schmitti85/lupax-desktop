@@ -5,15 +5,16 @@ using Microsoft.Win32;
 namespace LupaxDesktop;
 
 /// <summary>
-/// Mini-Fenster nach dem Vorbild des großen iOS-Widgets: „LUPAX“, Status, große Live-Zeit, Kommen/Gehen-Button,
-/// darunter die Woche mit ◀ ▶ und „Heute“. Komplett selbst gezeichnet (keine Standard-Steuerelemente),
-/// damit hell/dunkel und hohe DPI-Werte einheitlich aussehen.
+/// Mini-Fenster: Kopf „LUPAX“ + Statusfarbe, große Live-Zeit, Kommen/Gehen, darunter Kontostand und Woche Mo–So.
+/// Komplett selbst gezeichnet (keine Standard-Steuerelemente), damit hell/dunkel und hohe DPI einheitlich aussehen.
 /// </summary>
 sealed class MiniWindow : Form
 {
     const int LogicalWidth = 340;
     const int Pad = 16;
     const int RowH = 24;
+    /// <summary>Breite der vier Kopf-Buttons (Kompakt, Theme, Pin, Close) inkl. Abstände.</summary>
+    const int HeaderBtnsW = 100;
 
     enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme }
 
@@ -22,7 +23,7 @@ sealed class MiniWindow : Form
     Hit _hover = Hit.None, _down = Hit.None;
     Theme _theme;
     readonly ToolTip _tip = new() { InitialDelay = 400, ReshowDelay = 200, AutoPopDelay = 6000 };
-    Font _fClock = null!, _fButtonSmall = null!, _fHeadSmall = null!, _fBrand = null!, _fStatus = null!, _fSmall = null!, _fTime = null!, _fButton = null!, _fHead = null!, _fRow = null!, _fRowBold = null!, _fIcon = null!, _fNav = null!;
+    Font _fClock = null!, _fButtonSmall = null!, _fHeadSmall = null!, _fBrand = null!, _fStatus = null!, _fKonto = null!, _fSmall = null!, _fTime = null!, _fButton = null!, _fHead = null!, _fRow = null!, _fRowBold = null!, _fIcon = null!, _fNav = null!;
     int _fontDpi;
     bool _placedByUser;
 
@@ -99,11 +100,12 @@ sealed class MiniWindow : Form
     void EnsureFonts()
     {
         if (_fontDpi == DeviceDpi && _fBrand != null) return;
-        foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
+        foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         _fontDpi = DeviceDpi;
         Font F(string name, float px, FontStyle st = FontStyle.Regular) => new(name, px * K, st, GraphicsUnit.Pixel);
         _fBrand = F("Segoe UI", 12.5f, FontStyle.Bold);
-        _fStatus = F("Segoe UI Semibold", 12.5f);
+        _fStatus = F("Segoe UI Semibold", 12f);
+        _fKonto = F("Segoe UI Semibold", 20f);
         _fSmall = F("Segoe UI", 11.5f);
         _fTime = F("Segoe UI Semibold", 34f);
         _fButton = F("Segoe UI Semibold", 17f);
@@ -236,7 +238,7 @@ sealed class MiniWindow : Form
         {
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             _tip.Dispose();
-            foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
+            foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -401,15 +403,25 @@ sealed class MiniWindow : Form
         Rectangle R(int x, int yy, int w, int h) => new(S(x), S(yy), S(w), S(h));
         void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl) { if (g != null) TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis); }
 
-        // ---- Kopf: LUPAX, rechts Kompakt, Hell/Dunkel, Anheften und Schließen
-        Txt("LUPAX", _fBrand, R(Pad, y, 100, 18), th.Text, TfLeft);
+        // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Pin / Close
         {
             var close = R(W - Pad - 22, y - 2, 22, 22);
             var pin = R(W - Pad - 48, y - 2, 22, 22);
             var themeBtn = R(W - Pad - 74, y - 2, 22, 22);
-            var compactBtn = R(W - Pad - 100, y - 2, 22, 22);
+            var compactBtn = R(W - Pad - HeaderBtnsW, y - 2, 22, 22);
+            int brandW = (int)Math.Ceiling(TextW("LUPAX", _fBrand) / K) + 2;
+            Txt("LUPAX", _fBrand, R(Pad, y, brandW, 18), th.Text, TfLeft);
+            // Status direkt neben dem Titel, bis vor die Kopf-Buttons (Ellipse + Tooltip)
+            int statusLeft = Pad + brandW + 8;
+            int statusMax = Math.Max(24, W - Pad - HeaderBtnsW - 6 - statusLeft);
+            string headStatus = "● " + statusText;
             if (g != null)
             {
+                bool cut = TextW(headStatus, _fStatus) > S(statusMax);
+                _statusFull = cut ? statusText : null;
+                _hits[Hit.Status] = R(statusLeft, y, statusMax, 18);
+                Txt(headStatus, _fStatus, R(statusLeft, y, statusMax, 18), statusColor, TfLeft);
+
                 _hits[Hit.Close] = close;
                 _hits[Hit.Pin] = pin;
                 _hits[Hit.Theme] = themeBtn;
@@ -429,33 +441,6 @@ sealed class MiniWindow : Form
                     if (_hover == hit) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(rect, S(5)); g.FillPath(hb, hp); }
                     Txt(glyph, _fIcon, rect, color, TfCenter);
                 }
-            }
-        }
-        y += 18 + 4;
-
-        // ---- Status: „● Eingestempelt · Konto +3:30 h“ … „seit 13:17 Uhr“
-        {
-            int x = Pad;
-            string dot = "● ";
-            if (g != null)
-            {
-                Txt(dot, _fSmall, R(x, y, 14, 18), statusColor, TfLeft);
-                x += 13;
-                int sw = (int)Math.Ceiling(TextW(statusText, _fStatus) / K);
-                Txt(statusText, _fStatus, R(x, y, Math.Min(sw + 2, 200), 18), statusColor, TfLeft);
-                x += Math.Min(sw + 2, 200);
-                string? sinceText = stampedIn && st!.DateIn != null ? "seit " + Format.Hm(st.DateIn.Value) + " Uhr" : null;
-                int sinceW = sinceText != null ? (int)Math.Ceiling(TextW(sinceText, _fSmall) / K) + 2 : 0;
-                bool cut = sw + 2 > 200;
-                if (!string.IsNullOrEmpty(state.Overtime) && !_app.NeedsSetup)
-                {
-                    var ow = Math.Max(0, W - Pad - sinceW - 6 - x);
-                    if (TextW(" · " + state.Overtime, _fSmall) > S(ow)) cut = true;
-                    Txt(" · " + state.Overtime, _fSmall, R(x, y, ow, 18), th.Muted, TfLeft);
-                }
-                _statusFull = cut ? statusText + (string.IsNullOrEmpty(state.Overtime) ? "" : " · " + state.Overtime) + (sinceText != null ? " · " + sinceText : "") : null;
-                _hits[Hit.Status] = R(Pad, y, W - 2 * Pad - sinceW, 18);
-                if (sinceText != null) Txt(sinceText, _fSmall, R(W - Pad - sinceW, y, sinceW, 18), th.Muted, TfRight);
             }
         }
         y += 18 + 6;
@@ -550,7 +535,7 @@ sealed class MiniWindow : Form
         }
         y += 18 + 6;
 
-        // ---- Kompaktmodus: nur Status / Buttons / Meldung; Wochenansicht und Fußzeile ausblenden
+        // ---- Kompaktmodus: Kopf/Zeit/Buttons/Meldung; Kontostand + Woche ausblenden
         if (_app.CompactMode)
         {
             if (g != null)
@@ -567,7 +552,14 @@ sealed class MiniWindow : Form
 
         // ---- Trennlinie
         if (g != null) { using var lp = new Pen(th.Line, Math.Max(1, S(1))); g.DrawLine(lp, S(Pad), S(y), S(W - Pad), S(y)); }
-        y += 1 + 8;
+        y += 1 + 10;
+
+        // ---- Kontostand groß und zentriert (nur Vollansicht, gehört zur Wochenpartie)
+        if (!string.IsNullOrEmpty(state.Overtime) && !_app.NeedsSetup)
+        {
+            Txt(state.Overtime, _fKonto, R(Pad, y, W - 2 * Pad, 28), th.Text, TfCenter);
+            y += 28 + 6;
+        }
 
         // ---- Wochenkopf: „KW 50 · 07.–13. Dez · 33:15 h“  [Heute] ◀ ▶
         int offset = _app.WeekOffset;
