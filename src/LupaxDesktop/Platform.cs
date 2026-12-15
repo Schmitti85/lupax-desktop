@@ -184,6 +184,7 @@ static class FluentIcons
     public const string Play = "\uE768";
     public const string Pause = "\uE769";
     public const string Stop = "\uE71A";
+    public const string Color = "\uE790";      // Farbpalette / Akzent
 }
 
 /// <summary>Farben wie im iOS-Widget, hell/dunkel nach Windows-Einstellung „App-Modus“, plus Windows-Akzent.</summary>
@@ -191,7 +192,7 @@ sealed class Theme
 {
     public bool Dark { get; private init; }
     public Color Bg, Text, Muted, Faint, In, Out, Warn, Break, Line, TodayBg, Go, Stop, BtnText, Hover;
-    public Color Accent, AccentHover, AccentPressed, Overtime, ProgressTrack, TodayStripe;
+    public Color Accent, AccentHover, AccentPressed, AccentText, Overtime, ProgressTrack, TodayStripe;
 
     static Color H(string hex) => ColorTranslator.FromHtml(hex);
 
@@ -207,8 +208,8 @@ sealed class Theme
 
     public static Theme Current() => SystemUsesDark() ? DarkTheme : LightTheme;
 
-    /// <summary>Theme zur gewählten Darstellung ("system", "light", "dark") inkl. aktueller Akzentfarbe.</summary>
-    public static Theme For(string? mode)
+    /// <summary>Theme zur gewählten Darstellung inkl. Akzent (Hex oder null = Windows).</summary>
+    public static Theme For(string? mode, string? accentHex = null)
     {
         var baseTh = mode switch
         {
@@ -216,7 +217,15 @@ sealed class Theme
             ThemeModes.Dark => DarkTheme,
             _ => Current(),
         };
-        return baseTh.WithAccent(Native.GetAccentColor());
+        return baseTh.WithAccent(ResolveAccent(accentHex));
+    }
+
+    /// <summary>Gespeicherte Farbe oder Windows-Akzent.</summary>
+    public static Color ResolveAccent(string? accentHex)
+    {
+        if (AccentColors.TryParseRgb(accentHex, out int r, out int g, out int b))
+            return Color.FromArgb(r, g, b);
+        return Native.GetAccentColor();
     }
 
     public Theme WithAccent(Color accent)
@@ -225,6 +234,7 @@ sealed class Theme
         // Lesbarkeit: sehr helle/dunkle Akzente etwas anheben
         if (Dark && PerceivedLuminance(a) < 0.35f) a = ControlPaint.Light(a, 0.35f);
         if (!Dark && PerceivedLuminance(a) > 0.75f) a = ControlPaint.Dark(a, 0.15f);
+        var textOnAccent = AccentColors.UseDarkTextOn(a.R, a.G, a.B) ? Color.Black : Color.White;
         return new Theme
         {
             Dark = Dark,
@@ -234,6 +244,7 @@ sealed class Theme
             Accent = a,
             AccentHover = ControlPaint.Light(a, 0.12f),
             AccentPressed = ControlPaint.Dark(a, 0.08f),
+            AccentText = textOnAccent,
             Overtime = Dark ? H("#2dd4bf") : H("#0d9488"),
             ProgressTrack = Dark ? H("#334155") : H("#e2e8f0"),
             TodayStripe = a,
@@ -257,7 +268,7 @@ sealed class Theme
         Bg = H("#ffffff"), Text = H("#0f172a"), Muted = H("#64748b"), Faint = H("#94a3b8"),
         In = H("#0f766e"), Out = H("#64748b"), Warn = H("#b45309"), Break = H("#a16207"),
         Line = H("#e2e8f0"), TodayBg = H("#ccfbf1"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#f1f5f9"),
-        Accent = H("#0f766e"), AccentHover = H("#0d9488"), AccentPressed = H("#0f766e"),
+        Accent = H("#0f766e"), AccentHover = H("#0d9488"), AccentPressed = H("#0f766e"), AccentText = Color.White,
         Overtime = H("#0d9488"), ProgressTrack = H("#e2e8f0"), TodayStripe = H("#0f766e"),
     };
 
@@ -267,7 +278,7 @@ sealed class Theme
         Bg = H("#0f172a"), Text = H("#f1f5f9"), Muted = H("#94a3b8"), Faint = H("#64748b"),
         In = H("#2dd4bf"), Out = H("#94a3b8"), Warn = H("#fbbf24"), Break = H("#facc15"),
         Line = H("#334155"), TodayBg = H("#134e4a"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#1e293b"),
-        Accent = H("#2dd4bf"), AccentHover = H("#5eead4"), AccentPressed = H("#14b8a6"),
+        Accent = H("#2dd4bf"), AccentHover = H("#5eead4"), AccentPressed = H("#14b8a6"), AccentText = Color.Black,
         Overtime = H("#2dd4bf"), ProgressTrack = H("#334155"), TodayStripe = H("#2dd4bf"),
     };
 }

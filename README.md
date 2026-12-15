@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.3.2**
+**Version 1.4.0**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -32,7 +32,8 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
   - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.3.2“
+  - Akzentfarbe (Presets, Windows-Akzent oder eigene Farbe)
+  - Versionsanzeige, z. B. „Lupax Desktop v1.4.0“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -55,8 +56,8 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
     - Du kannst bis zu 52 Wochen zurück, aber nicht in die Zukunft.
     - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
   - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung oder über das Tray-Menü. Die Oberkante bleibt stehen; die Höhe animiert sanft (wenn Windows-Animationseffekte an sind).
-  - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Anheften und Schließen.
-  - Unter Windows 11: abgerundete Ecken und Windows-Akzentfarbe für Primäraktionen und Fortschritt (deckender Theme-Hintergrund).
+  - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Akzentfarbe, Anheften und Schließen. Der Status neben „LUPAX“ wird bei Platzmangel mit „…“ gekürzt.
+  - Unter Windows 11: abgerundete Ecken; Akzentfarbe (Windows oder selbst gewählt) für Primäraktionen, Fortschritt, heutige Zeile und Tray-Ring (deckender Theme-Hintergrund).
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
   - Ohne gespeicherte Position erscheint das Fenster unten rechts über der Taskleiste.
@@ -127,7 +128,7 @@ Alles liegt im Ordner `%APPDATA%\Lupax Desktop\`, also `C:\Users\<du>\AppData\Ro
 
 | Datei | Inhalt |
 |---|---|
-| `settings.json` | Die E-Mail steht im Klartext. Passwort und Lupax-Token sind **verschlüsselt** (Windows-DPAPI, nur für dein Windows-Konto auf diesem PC lesbar). Außerdem gewählte Organisation, „Immer im Vordergrund“, Kompaktmodus (`CompactMode`), Darstellung (`ThemeMode`: system, light oder dark) und Fensterposition (`WindowLeft`/`WindowTop`/`WindowScreen`). |
+| `settings.json` | Die E-Mail steht im Klartext. Passwort und Lupax-Token sind **verschlüsselt** (Windows-DPAPI, nur für dein Windows-Konto auf diesem PC lesbar). Außerdem gewählte Organisation, „Immer im Vordergrund“, Kompaktmodus (`CompactMode`), Darstellung (`ThemeMode`: system, light oder dark), Akzentfarbe (`AccentColor`: null = Windows, sonst `#RRGGBB`) und Fensterposition (`WindowLeft`/`WindowTop`/`WindowScreen`). |
 | `cache.json` | Letzter Status, Kontostand und gespeicherte Wochen für die Offline-Anzeige und schnelles Blättern. Wochen, die älter als 400 Tage sind, werden gelöscht. |
 | `fehler.log` | Nur technische Fehlermeldungen, ohne Zugangsdaten. |
 

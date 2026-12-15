@@ -2,6 +2,9 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.4.0
+- Akzentfarbe wählbar (Kopf-Icon und Tray-Menü): Presets, Windows-Akzent oder eigene Farbe; sofort überall wirksam, in settings.json gespeichert.
+
 ## 1.3.2
 - Heutige Wochenzeile wieder wie in 1.3.0: farbiger linker Akzentstreifen und Zeilenhintergrund.
 - Große Buttons (Kommen/Gehen, Pause/Weiter) wieder mit den Glyphen aus 1.2.6; Icon und Text zentriert als Gruppe.

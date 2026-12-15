@@ -16,6 +16,8 @@ sealed class TrayApp : ApplicationContext
     readonly System.Windows.Forms.Timer _refreshTimer;
     readonly System.Windows.Forms.Timer _tickTimer;
     readonly ToolStripMenuItem _miThemeSystem, _miThemeLight, _miThemeDark, _miTheme;
+    readonly ToolStripMenuItem _miAccent, _miAccentWindows;
+    readonly List<ToolStripMenuItem> _miAccentPresets = new();
     readonly ToolStripMenuItem _miTarget;
     readonly ToolStripMenuItem _miBreak, _miStartAt;
     readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miCompact, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
@@ -39,7 +41,9 @@ sealed class TrayApp : ApplicationContext
     public bool AlwaysOnTop => Store.Settings.AlwaysOnTop;
     public bool CompactMode => Store.Settings.CompactMode;
     public string ThemeMode => ThemeModes.Normalize(Store.Settings.ThemeMode);
-    public Theme CurrentTheme => Theme.For(ThemeMode);
+    /// <summary>Gespeicherte Akzentfarbe (#RRGGBB) oder null = Windows.</summary>
+    public string? AccentColorHex => AccentColors.Normalize(Store.Settings.AccentColor);
+    public Theme CurrentTheme => Theme.For(ThemeMode, AccentColorHex);
     public bool NeedsSetup => !_svc.HasCredentials;
     public int DailyTargetMinutes => State.DailyTargetMinutes > 0 ? State.DailyTargetMinutes : _svc.EffectiveDailyTargetMinutes();
 
@@ -82,6 +86,18 @@ sealed class TrayApp : ApplicationContext
         _miTheme = new ToolStripMenuItem("Darstellung");
         _miTheme.DropDownItems.AddRange(new ToolStripItem[] { _miThemeSystem, _miThemeLight, _miThemeDark });
         if (_miTheme.DropDown is ToolStripDropDownMenu themeDd) { themeDd.ShowImageMargin = false; themeDd.ShowCheckMargin = true; }
+        _miAccentWindows = new ToolStripMenuItem("Windows-Akzentfarbe", null, (_, _) => SetAccentColor(null)) { Tag = "radio" };
+        _miAccent = new ToolStripMenuItem("Akzentfarbe");
+        foreach (var (name, hex) in AccentColors.Presets)
+        {
+            var mi = new ToolStripMenuItem(name, null, (_, _) => SetAccentColor(hex)) { Tag = hex };
+            _miAccentPresets.Add(mi);
+            _miAccent.DropDownItems.Add(mi);
+        }
+        _miAccent.DropDownItems.Add(new ToolStripSeparator());
+        _miAccent.DropDownItems.Add(_miAccentWindows);
+        _miAccent.DropDownItems.Add(new ToolStripMenuItem("Eigene Farbe …", null, (_, _) => ChooseCustomAccentColor()));
+        if (_miAccent.DropDown is ToolStripDropDownMenu accentDd) { accentDd.ShowImageMargin = false; accentDd.ShowCheckMargin = true; }
         _miTarget = new ToolStripMenuItem("Soll-Arbeitszeit");
         foreach (var m in DailyProgress.PresetMinutes)
         {
@@ -96,7 +112,7 @@ sealed class TrayApp : ApplicationContext
         if (_miTarget.DropDown is ToolStripDropDownMenu targetDd) { targetDd.ShowImageMargin = false; targetDd.ShowCheckMargin = true; }
         _menu.Items.AddRange(new ToolStripItem[]
         {
-            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miTarget, new ToolStripSeparator(),
+            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miAccent, _miTarget, new ToolStripSeparator(),
             _miOrg, _miCreds, new ToolStripSeparator(), _miRefresh, _miAutoUpdate, _miVersion, new ToolStripSeparator(), _miExit,
         });
         _menu.Opening += (_, _) => UpdateMenu();
@@ -512,11 +528,13 @@ sealed class TrayApp : ApplicationContext
         else if (st?.StampedIn == true) { fill = st.OnBreak ? ColorTranslator.FromHtml("#f59e0b") : ColorTranslator.FromHtml("#16a34a"); hollow = false; }
         else { fill = ColorTranslator.FromHtml("#6b7280"); hollow = false; }
 
-        string key = fill.ToArgb() + "|" + hollow + "|" + bucket + "|" + (snap.OverTarget ? 1 : 0) + "|" + SystemInformation.SmallIconSize.Width;
+        var th = CurrentTheme;
+        Color ring = snap.OverTarget ? th.Overtime : th.Accent;
+        string key = fill.ToArgb() + "|" + hollow + "|" + bucket + "|" + ring.ToArgb() + "|" + SystemInformation.SmallIconSize.Width;
         bool minuteElapsed = DateTime.Now - _lastTrayIconMinute >= TimeSpan.FromMinutes(1);
         if (forceIcon || key != _trayIconKey || minuteElapsed)
         {
-            var ico = TrayIcons.Make(fill, hollow, prog, snap.OverTarget ? ColorTranslator.FromHtml("#2dd4bf") : ColorTranslator.FromHtml("#38bdf8"), snap.OverTarget);
+            var ico = TrayIcons.Make(fill, hollow, prog, ring, snap.OverTarget);
             var old = _ownedTrayIcon;
             _tray.Icon = ico;
             _ownedTrayIcon = ico;
@@ -575,6 +593,10 @@ sealed class TrayApp : ApplicationContext
         _miThemeSystem.Checked = mode == ThemeModes.System;
         _miThemeLight.Checked = mode == ThemeModes.Light;
         _miThemeDark.Checked = mode == ThemeModes.Dark;
+        var accent = AccentColorHex;
+        _miAccentWindows.Checked = accent == null;
+        foreach (var mi in _miAccentPresets)
+            mi.Checked = accent != null && mi.Tag is string h && string.Equals(h, accent, StringComparison.OrdinalIgnoreCase);
         int curTarget = Store.Settings.DailyTargetMinutes;
         bool fromApi = State.DailyTargetFromApi;
         _miTarget.Enabled = !fromApi; // API-Soll hat Vorrang; Menü nur wenn Einstellung gilt
@@ -681,6 +703,66 @@ sealed class TrayApp : ApplicationContext
         Store.SaveSettings();
         _win.ApplyTheme();
         ThemeApply.Menu(_menu, CurrentTheme);
+    }
+
+    /// <summary>Akzentfarbe setzen (null = Windows) und überall anwenden.</summary>
+    public void SetAccentColor(string? hex)
+    {
+        Store.Settings.AccentColor = AccentColors.Normalize(hex);
+        Store.SaveSettings();
+        _win.ApplyTheme();
+        UpdateTray(forceIcon: true);
+        ThemeApply.Menu(_menu, CurrentTheme);
+    }
+
+    /// <summary>Popup am Kopf-Button oder Tray: Presets / Windows / ColorDialog.</summary>
+    public void ShowAccentPicker()
+    {
+        Rectangle anchor;
+        if (_win.Visible && !_win.IsDisposed)
+        {
+            // Unter dem Akzent-Button im Fenster
+            var screen = _win.PointToScreen(new Point(_win.ClientSize.Width - (int)Math.Round(90 * _win.DeviceDpi / 96f), (int)Math.Round(28 * _win.DeviceDpi / 96f)));
+            anchor = new Rectangle(screen, Size.Empty);
+        }
+        else
+        {
+            anchor = new Rectangle(Cursor.Position, Size.Empty);
+        }
+        using var popup = new AccentPickerPopup(
+            CurrentTheme,
+            AccentColorHex,
+            SetAccentColor,
+            () => Store.Settings.CustomAccentColors ?? new List<string>(),
+            list => { Store.Settings.CustomAccentColors = list; Store.SaveSettings(); });
+        WithWindowHeld(() =>
+        {
+            popup.Location = new Point(anchor.X - popup.Width + (int)Math.Round(22 * popup.DeviceDpi / 96f), anchor.Y);
+            // Im Bildschirm halten
+            var wa = Screen.FromPoint(popup.Location).WorkingArea;
+            popup.Left = Math.Max(wa.Left, Math.Min(popup.Left, wa.Right - popup.Width));
+            popup.Top = Math.Max(wa.Top, Math.Min(popup.Top, wa.Bottom - popup.Height));
+            popup.ShowDialog(_win.Visible ? _win : null);
+            return true;
+        });
+    }
+
+    void ChooseCustomAccentColor()
+    {
+        using var dlg = new ColorDialog
+        {
+            FullOpen = true,
+            SolidColorOnly = true,
+            Color = Theme.ResolveAccent(AccentColorHex),
+            CustomColors = AccentColors.ToColorDialogCustoms(Store.Settings.CustomAccentColors),
+        };
+        if (WithWindowHeld(() => dlg.ShowDialog(_win.Visible ? _win : null)) != DialogResult.OK) return;
+        var hex = AccentColors.ToHex(dlg.Color.R, dlg.Color.G, dlg.Color.B);
+        var customs = AccentColors.FromColorDialogCustoms(dlg.CustomColors);
+        if (!customs.Contains(hex, StringComparer.OrdinalIgnoreCase)) customs.Insert(0, hex);
+        Store.Settings.CustomAccentColors = customs;
+        Store.SaveSettings();
+        SetAccentColor(hex);
     }
 
     /// <summary>Fensterposition merken (angeheftet und nicht); für Tray-Klick und Neustart.</summary>

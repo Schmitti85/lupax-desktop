@@ -13,10 +13,10 @@ sealed class MiniWindow : Form
     const int LogicalWidth = 340;
     const int Pad = 16;
     const int RowH = 24;
-    /// <summary>Breite der vier Kopf-Buttons (Kompakt, Theme, Pin, Close) inkl. Abstände.</summary>
-    const int HeaderBtnsW = 100;
+    /// <summary>Breite der fünf Kopf-Buttons (Kompakt, Theme, Akzent, Pin, Close) inkl. Abstände.</summary>
+    const int HeaderBtnsW = 126;
 
-    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Progress }
+    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Progress }
 
     readonly TrayApp _app;
     readonly Dictionary<Hit, Rectangle> _hits = new();
@@ -41,7 +41,7 @@ sealed class MiniWindow : Form
     public MiniWindow(TrayApp app)
     {
         _app = app;
-        _theme = Theme.For(app.ThemeMode);
+        _theme = Theme.For(app.ThemeMode, app.AccentColorHex);
         Text = "Lupax";
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -94,7 +94,7 @@ sealed class MiniWindow : Form
     public void ApplyTheme()
     {
         if (IsDisposed) return;
-        _theme = Theme.For(_app.ThemeMode);
+        _theme = Theme.For(_app.ThemeMode, _app.AccentColorHex);
         BackColor = _theme.Bg;
         if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
         _hover = Hit.None;
@@ -362,6 +362,7 @@ sealed class MiniWindow : Form
     string? TipFor(Hit h) => h switch
     {
         Hit.Theme => "Darstellung: " + ThemeModes.Name(_app.ThemeMode) + " – klicken für " + ThemeModes.Name(ThemeModes.Next(_app.ThemeMode)),
+        Hit.Accent => "Akzentfarbe",
         Hit.Compact => _app.CompactMode ? "Wochenansicht anzeigen" : "Kompaktmodus",
         Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (über anderen Fenstern)" : "Immer im Vordergrund (Anheften)",
         Hit.Close => "In die Taskleiste ausblenden (Esc)",
@@ -454,6 +455,7 @@ sealed class MiniWindow : Form
             case Hit.Pin: _app.SetAlwaysOnTop(!_app.AlwaysOnTop); break;
             case Hit.Close: Hide(); break;
             case Hit.Theme: _app.SetThemeMode(ThemeModes.Next(_app.ThemeMode)); break;
+            case Hit.Accent: _app.ShowAccentPicker(); break;
         }
     }
 
@@ -514,11 +516,12 @@ sealed class MiniWindow : Form
         Rectangle R(int x, int yy, int w, int h) => new(S(x), S(yy), S(w), S(h));
         void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl) { if (g != null) TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis); }
 
-        // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Pin / Close
+        // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Akzent / Pin / Close
         {
             var close = R(W - Pad - 22, y - 2, 22, 22);
             var pin = R(W - Pad - 48, y - 2, 22, 22);
-            var themeBtn = R(W - Pad - 74, y - 2, 22, 22);
+            var accentBtn = R(W - Pad - 74, y - 2, 22, 22);
+            var themeBtn = R(W - Pad - 100, y - 2, 22, 22);
             var compactBtn = R(W - Pad - HeaderBtnsW, y - 2, 22, 22);
             int brandW = (int)Math.Ceiling(TextW("LUPAX", _fBrand) / K) + 2;
             Txt("LUPAX", _fBrand, R(Pad, y, brandW, 18), th.Text, TfLeft);
@@ -535,6 +538,7 @@ sealed class MiniWindow : Form
 
                 _hits[Hit.Close] = close;
                 _hits[Hit.Pin] = pin;
+                _hits[Hit.Accent] = accentBtn;
                 _hits[Hit.Theme] = themeBtn;
                 _hits[Hit.Compact] = compactBtn;
                 string themeGlyph = _app.ThemeMode switch
@@ -544,10 +548,12 @@ sealed class MiniWindow : Form
                     _ => FluentIcons.SoftAP,
                 };
                 string compactGlyph = _app.CompactMode ? FluentIcons.ChevronDown : FluentIcons.ChevronUp;
+                bool accentCustom = _app.AccentColorHex != null;
                 foreach (var (hit, rect, glyph, color) in new[]
                 {
                     (Hit.Compact, compactBtn, compactGlyph, _app.CompactMode ? th.Accent : th.Muted),
                     (Hit.Theme, themeBtn, themeGlyph, th.Muted),
+                    (Hit.Accent, accentBtn, FluentIcons.Color, accentCustom ? th.Accent : th.Muted),
                     (Hit.Pin, pin, _app.AlwaysOnTop ? FluentIcons.Pin : FluentIcons.PinUnpin, _app.AlwaysOnTop ? th.Accent : th.Muted),
                     (Hit.Close, close, FluentIcons.ChromeClose, th.Muted),
                 })
@@ -640,7 +646,7 @@ sealed class MiniWindow : Form
                 if (_app.BusyKind == "toggle")
                     Txt("Bitte warten …", _fButton, main, th.BtnText, TfCenter);
                 else if (_app.NeedsSetup)
-                    Txt("Anmelden", _fButton, main, th.BtnText, TfCenter);
+                    Txt("Anmelden", _fButton, main, th.AccentText, TfCenter);
                 else
                 {
                     // Glyphen wie in 1.2.6 (kein Fluent); Icon+Text als Gruppe zentriert

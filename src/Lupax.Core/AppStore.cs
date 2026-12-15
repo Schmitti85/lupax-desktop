@@ -26,6 +26,12 @@ public class AppSettings
     public int DailyTargetMinutes { get; set; } = DailyProgress.DefaultTargetMinutes;
     /// <summary>Darstellung: "system" (Standard, folgt Windows), "light" oder "dark".</summary>
     public string ThemeMode { get; set; } = "system";
+    /// <summary>
+    /// App-Akzentfarbe als „#RRGGBB“. null/fehlend = Windows-Akzentfarbe (wie bisher).
+    /// </summary>
+    public string? AccentColor { get; set; }
+    /// <summary>Zuletzt gewählte eigene Farben für den ColorDialog (Hex-Liste).</summary>
+    public List<string>? CustomAccentColors { get; set; }
     /// <summary>Einmal täglich beim Start still nach Updates suchen (Popup nur, wenn es eins gibt).</summary>
     public bool AutoUpdateCheck { get; set; } = true;
     /// <summary>Datum (yyyy-MM-dd) der letzten automatischen Update-Prüfung.</summary>
