@@ -2,9 +2,12 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.3.2
+- Heutige Wochenzeile wieder wie in 1.3.0: farbiger linker Akzentstreifen und bisheriger Zeilenhintergrund (nicht abgeschwächt).
+
 ## 1.3.1
 - Kein Mica/Backdrop mehr: wieder klarer, deckender Theme-Hintergrund.
-- Keine Tages-Balken in der Wochenliste; heutige Zeile nur leicht aufgehellt mit dünnem Akzentstreifen links.
+- Keine Tages-Balken mehr in der Wochenliste.
 
 ## 1.3.0
 - Windows-11-Look: abgerundete Ecken, Akzentfarbe für Buttons und Fortschritt.

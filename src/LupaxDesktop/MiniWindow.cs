@@ -771,14 +771,16 @@ sealed class MiniWindow : Form
                     if (r.Today)
                     {
                         using var b = new SolidBrush(th.TodayBg);
-                        g.FillRectangle(b, rowRect);
+                        using var p = RoundRect(rowRect, S(6));
+                        g.FillPath(b, p);
                         using var stripe = new SolidBrush(th.TodayStripe);
-                        g.FillRectangle(stripe, rowRect.X, rowRect.Y + S(2), Math.Max(1, S(2)), rowRect.Height - S(4));
+                        g.FillRectangle(stripe, rowRect.X, rowRect.Y + S(3), S(3), rowRect.Height - S(6));
                     }
                     else if (weekendEmpty)
                     {
-                        using var b = new SolidBrush(Blend(th.Bg, th.Faint, 0.06f));
-                        g.FillRectangle(b, rowRect);
+                        using var b = new SolidBrush(Blend(th.Bg, th.Faint, 0.08f));
+                        using var p = RoundRect(rowRect, S(6));
+                        g.FillPath(b, p);
                     }
 
                     bool muted = r.Future || r.Empty;

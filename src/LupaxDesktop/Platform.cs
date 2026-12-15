@@ -229,9 +229,7 @@ sealed class Theme
         {
             Dark = Dark,
             Bg = Bg, Text = Text, Muted = Muted, Faint = Faint, In = In, Out = Out, Warn = Warn, Break = Break,
-            // Heute: nur leicht hellerer Hintergrund (kein kräftiger Akzent-Kasten)
-            Line = Line, TodayBg = Dark ? Blend(Bg, Color.White, 0.06f) : Blend(Bg, Color.Black, 0.04f),
-            Go = Go, Stop = Stop, BtnText = BtnText,
+            Line = Line, TodayBg = Blend(a, Bg, Dark ? 0.82f : 0.88f), Go = Go, Stop = Stop, BtnText = BtnText,
             Hover = Blend(a, Bg, Dark ? 0.78f : 0.90f),
             Accent = a,
             AccentHover = ControlPaint.Light(a, 0.12f),
@@ -258,7 +256,7 @@ sealed class Theme
         Dark = false,
         Bg = H("#ffffff"), Text = H("#0f172a"), Muted = H("#64748b"), Faint = H("#94a3b8"),
         In = H("#0f766e"), Out = H("#64748b"), Warn = H("#b45309"), Break = H("#a16207"),
-        Line = H("#e2e8f0"), TodayBg = H("#f8fafc"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#f1f5f9"),
+        Line = H("#e2e8f0"), TodayBg = H("#ccfbf1"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#f1f5f9"),
         Accent = H("#0f766e"), AccentHover = H("#0d9488"), AccentPressed = H("#0f766e"),
         Overtime = H("#0d9488"), ProgressTrack = H("#e2e8f0"), TodayStripe = H("#0f766e"),
     };
@@ -268,7 +266,7 @@ sealed class Theme
         Dark = true,
         Bg = H("#0f172a"), Text = H("#f1f5f9"), Muted = H("#94a3b8"), Faint = H("#64748b"),
         In = H("#2dd4bf"), Out = H("#94a3b8"), Warn = H("#fbbf24"), Break = H("#facc15"),
-        Line = H("#334155"), TodayBg = H("#1e293b"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#1e293b"),
+        Line = H("#334155"), TodayBg = H("#134e4a"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#1e293b"),
         Accent = H("#2dd4bf"), AccentHover = H("#5eead4"), AccentPressed = H("#14b8a6"),
         Overtime = H("#2dd4bf"), ProgressTrack = H("#334155"), TodayStripe = H("#2dd4bf"),
     };
