@@ -936,7 +936,7 @@ function hmShort(ms) {
   return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0");
 }
 
-// Zeilen der Woche: Mo–Fr immer (ohne Buchung „–“), Sa/So nur mit Buchung. Mehrere Buchungen eines Tages in einer Zeile.
+// Zeilen der Woche: Mo–So immer (ohne Buchung „–“). Mehrere Buchungen eines Tages in einer Zeile.
 function weekRows(week, status, now) {
   let r = weekRange(new Date(now));
   // Angezeigte Woche aus den geladenen Daten (beim Blättern eine frühere Woche).
@@ -961,7 +961,6 @@ function weekRows(week, status, now) {
     const d = new Date(r.mon.getFullYear(), r.mon.getMonth(), r.mon.getDate() + i);
     const key = ymd(d);
     const list = (byDay[key] || []).slice().sort((a, b) => new Date(a.dateIn) - new Date(b.dateIn));
-    if (i >= 5 && !list.length) continue;
     const label = WEEKDAYS[d.getDay()] + " " + String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + ".";
     const row = { label, today: key === today, future: !pastWeek && key > today, empty: !list.length, open: false, times: "–", brk: "", dur: "–" };
     if (list.length) {

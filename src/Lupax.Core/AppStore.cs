@@ -20,6 +20,8 @@ public class AppSettings
     public string? TokenProtected { get; set; }
     public string OrgId { get; set; } = "";
     public bool AlwaysOnTop { get; set; }
+    /// <summary>Kompaktmodus: Wochenansicht ausblenden, Fenster niedriger. Standard aus (fehlendes Feld = false).</summary>
+    public bool CompactMode { get; set; }
     /// <summary>Darstellung: "system" (Standard, folgt Windows), "light" oder "dark".</summary>
     public string ThemeMode { get; set; } = "system";
     /// <summary>Einmal täglich beim Start still nach Updates suchen (Popup nur, wenn es eins gibt).</summary>

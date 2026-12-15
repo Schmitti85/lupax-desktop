@@ -392,10 +392,60 @@ public class ApiTests
         CompareWeek(raw!, "20", "2026-12-07", "2026-12-13", nowMs);
         var cs = WeekLogic.WeekRows(WeekLogic.NormalizeWeek(raw, "20", "2026-11-30", "2026-12-06", DateTimeOffset.FromUnixTimeMilliseconds(nowMs)), null, DateTimeOffset.FromUnixTimeMilliseconds(nowMs));
         Assert.Equal("KW 49 · 30. Nov – 06. Dez · 25:25 h", cs.Title);
-        Assert.Equal(new[] { "Mo 30.11.", "Di 01.12.", "Mi 02.12.", "Do 03.12.", "Fr 04.12.", "Sa 05.12." }, cs.Rows.Select(r => r.Label));
+        Assert.Equal(new[] { "Mo 30.11.", "Di 01.12.", "Mi 02.12.", "Do 03.12.", "Fr 04.12.", "Sa 05.12.", "So 06.12." }, cs.Rows.Select(r => r.Label));
+        Assert.Equal(7, cs.Rows.Count);
         Assert.Equal("08:30–17:45", cs.Rows[1].Times);
         Assert.Equal("Pause 0:45", cs.Rows[3].Brk);
         Assert.Equal("–", cs.Rows[2].Times);
+        Assert.False(cs.Rows[5].Empty); // Sa mit Buchung
+        Assert.True(cs.Rows[6].Empty);  // So leer, aber trotzdem angezeigt
+        Assert.Equal("–", cs.Rows[6].Times);
+    }
+
+    [Fact]
+    public void WeekRows_AlwaysSevenDays_WeekendInTotals()
+    {
+        // Mo 07.12.2026 – So 13.12.2026; Freitag + Samstag + Sonntag mit Buchung
+        var mon = new DateTime(2026, 12, 7);
+        var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.FromHours(1));
+        var week = new WeekData
+        {
+            Key = Format.Ymd(mon), From = Format.Ymd(mon), To = Format.Ymd(mon.AddDays(6)),
+            Rows =
+            [
+                new WeekEntry { Id = "1", DateIn = new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.FromHours(1)), DateOut = new DateTimeOffset(2026, 12, 11, 17, 0, 0, TimeSpan.FromHours(1)), NetMs = 8 * 3600000, BreakMs = 0 },
+                new WeekEntry { Id = "2", DateIn = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.FromHours(1)), DateOut = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.FromHours(1)), NetMs = 2 * 3600000, BreakMs = 0 },
+                new WeekEntry { Id = "3", DateIn = new DateTimeOffset(2026, 12, 13, 11, 0, 0, TimeSpan.FromHours(1)), DateOut = new DateTimeOffset(2026, 12, 13, 14, 30, 0, TimeSpan.FromHours(1)), NetMs = 3.5 * 3600000, BreakMs = 0 },
+            ],
+        };
+        var disp = WeekLogic.WeekRows(week, null, now);
+        Assert.Equal(7, disp.Rows.Count);
+        Assert.Equal(new[] { "Mo 07.12.", "Di 08.12.", "Mi 09.12.", "Do 10.12.", "Fr 11.12.", "Sa 12.12.", "So 13.12." }, disp.Rows.Select(r => r.Label));
+        Assert.True(disp.Rows[0].Empty);
+        Assert.False(disp.Rows[4].Empty);
+        Assert.False(disp.Rows[5].Empty);
+        Assert.False(disp.Rows[6].Empty);
+        Assert.Equal("2:00", disp.Rows[5].Dur);
+        Assert.Equal("3:30", disp.Rows[6].Dur);
+        // Summe = Fr 8h + Sa 2h + So 3:30h
+        Assert.Equal((8 + 2 + 3.5) * 3600000, disp.SumMs, 0);
+        Assert.Equal("KW 50 · 07.–13. Dez · 13:30 h", disp.Title);
+        Assert.Equal(Format.Ymd(mon), week.From);
+        Assert.Equal(Format.Ymd(mon.AddDays(6)), week.To);
+    }
+
+    [Fact]
+    public void WeekRange_And_FetchParams_AreMonToSun()
+    {
+        var now = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.FromHours(1)); // Di
+        var (mon, sun) = Format.WeekRange(now);
+        Assert.Equal(new DateTime(2026, 12, 14), mon.Date); // Mo
+        Assert.Equal(new DateTime(2026, 12, 20), sun.Date); // So
+        Assert.Equal(DayOfWeek.Monday, mon.DayOfWeek);
+        Assert.Equal(DayOfWeek.Sunday, sun.DayOfWeek);
+        var key = Format.Ymd(Format.WeekMondayFor(0, now));
+        Assert.Equal("2026-12-14", key);
+        Assert.Equal("2026-12-20", Format.Ymd(Format.ParseYmd(key).AddDays(6)));
     }
 
     [Fact]

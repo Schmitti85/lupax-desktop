@@ -111,6 +111,27 @@ public class SettingsTests
         Assert.Equal("dark", new AppStore(dir, new FakeProtector()).Settings.ThemeMode);
         Assert.Contains("\"ThemeMode\": \"dark\"", File.ReadAllText(Path.Combine(dir, "settings.json")));
     }
+
+    [Fact]
+    public void CompactMode_DefaultFalse_Persists_AndMissingFieldIsFalse()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "lupax-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var store = new AppStore(dir, new FakeProtector());
+        Assert.False(store.Settings.CompactMode);
+        store.Settings.CompactMode = true;
+        store.SaveSettings();
+        var reloaded = new AppStore(dir, new FakeProtector());
+        Assert.True(reloaded.Settings.CompactMode);
+        Assert.Contains("\"CompactMode\": true", File.ReadAllText(Path.Combine(dir, "settings.json")));
+
+        // Alte settings.json ohne CompactMode: Standard false (rückwärtskompatibel)
+        var dir2 = Path.Combine(Path.GetTempPath(), "lupax-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir2);
+        File.WriteAllText(Path.Combine(dir2, "settings.json"), """{"Email":"a@b.c","ThemeMode":"light"}""");
+        Assert.False(new AppStore(dir2, new FakeProtector()).Settings.CompactMode);
+        Assert.Equal("light", new AppStore(dir2, new FakeProtector()).Settings.ThemeMode);
+    }
 }
 
 public class FormatTests

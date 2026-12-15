@@ -122,7 +122,8 @@ public static class WeekLogic
     }
 
     /// <summary>
-    /// Zeilen der Woche: Mo–Fr immer (ohne Buchung „–“), Sa/So nur mit Buchung. Mehrere Buchungen eines Tages in einer Zeile.
+    /// Zeilen der Woche: Mo–So immer (ohne Buchung „–“, Wochenende leer etwas gedämpft). Mehrere Buchungen eines Tages in einer Zeile.
+    /// Wochensumme enthält alle Einträge Mo–So. Der API-Bereich /v1/work-schedules ist bereits Mon–Sun.
     /// </summary>
     public static WeekDisplay WeekRows(WeekData? week, StampStatus? status, DateTimeOffset now)
     {
@@ -150,7 +151,6 @@ public static class WeekLogic
             var d = mon.AddDays(i);
             var key = Format.Ymd(d);
             var lst = (byDay.TryGetValue(key, out var l) ? l : new List<WeekEntry>()).OrderBy(e => e.DateIn).ToList();
-            if (i >= 5 && lst.Count == 0) continue;
             var label = Format.Weekdays[(int)d.DayOfWeek] + " " + d.Day.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + "." + d.Month.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ".";
             var row = new DayRow { Label = label, Today = key == todayKey, Future = !pastWeek && string.CompareOrdinal(key, todayKey) > 0, Empty = lst.Count == 0 };
             if (lst.Count > 0)

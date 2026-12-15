@@ -1,8 +1,17 @@
 # Lupax Desktop
 
-**Version 1.1.0**
+**Version 1.2.0**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
+
+## Changelog
+
+### 1.2.0
+- **Kompaktmodus:** Wochenansicht ausblenden und Fenster niedriger machen. Umschalten über den Pfeil-Button oben rechts im Mini-Fenster (Tooltip „Kompaktmodus“ / „Wochenansicht anzeigen“) oder über den Menüpunkt **Kompaktmodus** im Tray. Die Einstellung bleibt in `settings.json` (`CompactMode`, Standard aus).
+- **Wochenansicht Mo–So:** Alle sieben Tage (inkl. Samstag und Sonntag). Leere Wochenend-Zeilen erscheinen gedämpft; die Wochensumme zählt Wochenend-Buchungen mit.
+
+### 1.1.0
+- Erste öffentliche Release-Version mit Tray, Mini-Fenster, Pause, Startzeit und GitHub-Updates.
 
 ## Was die App kann
 
@@ -19,13 +28,14 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
   - Pause starten bzw. Pause beenden (nur eingestempelt)
   - Fenster anzeigen
   - Immer im Vordergrund
+  - Kompaktmodus (an/aus)
   - Mit Windows starten
   - Darstellung (System, Hell, Dunkel)
   - Organisation wählen
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.1.0“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.2.0“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links.
@@ -43,11 +53,12 @@ Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. S
     - Ist eine Zeile im Fenster zu lang, wird sie mit „…“ gekürzt; der volle Text steht im Tooltip. Eine gekürzte Meldungszeile lässt sich anklicken und öffnet das Popup.
   - Nach dem Start bzw. Ende einer Pause erscheint eine Windows-Meldung, z. B. „Pause seit 12:00“ oder „Pause beendet – 0:30 h“.
   - **Gehen** während einer Pause beendet zuerst die Pause, wie im Widget.
-  - Darunter die Woche, z. B. „KW 50 · 07.–13. Dez · 33:15 h“:
+  - Darunter die Woche **Mo–So**, z. B. „KW 50 · 07.–13. Dez · 33:15 h“:
     - Rechts daneben stehen fest ◀ Heute ▶. Mit den Pfeilen blätterst du, „Heute“ springt zur aktuellen Woche zurück. In der aktuellen Woche ist „Heute“ blass.
     - Du kannst bis zu 52 Wochen zurück, aber nicht in die Zukunft.
-    - Der heutige Tag ist hervorgehoben.
-  - Oben rechts: Sonne/Mond/Bildschirm = Darstellung, Stecknadel = „Immer im Vordergrund“, × = ausblenden.
+    - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
+  - **Kompaktmodus:** blendet die Wochenansicht aus und macht das Fenster niedriger (Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung (▴ = kompakt, ▾ = Woche zeigen) oder über das Tray-Menü.
+  - Oben rechts: Kompakt-Pfeil, Sonne/Mond/Bildschirm = Darstellung, Stecknadel = „Immer im Vordergrund“, × = ausblenden.
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
   - Das Fenster erscheint unten rechts über der Taskleiste.
@@ -116,7 +127,7 @@ Alles liegt im Ordner `%APPDATA%\Lupax Desktop\`, also `C:\Users\<du>\AppData\Ro
 
 | Datei | Inhalt |
 |---|---|
-| `settings.json` | Die E-Mail steht im Klartext. Passwort und Lupax-Token sind **verschlüsselt** (Windows-DPAPI, nur für dein Windows-Konto auf diesem PC lesbar). Außerdem gewählte Organisation, „Immer im Vordergrund“, Darstellung (`ThemeMode`: system, light oder dark) und Fensterposition. |
+| `settings.json` | Die E-Mail steht im Klartext. Passwort und Lupax-Token sind **verschlüsselt** (Windows-DPAPI, nur für dein Windows-Konto auf diesem PC lesbar). Außerdem gewählte Organisation, „Immer im Vordergrund“, Kompaktmodus (`CompactMode`), Darstellung (`ThemeMode`: system, light oder dark) und Fensterposition. |
 | `cache.json` | Letzter Status, Kontostand und gespeicherte Wochen für die Offline-Anzeige und schnelles Blättern. Wochen, die älter als 400 Tage sind, werden gelöscht. |
 | `fehler.log` | Nur technische Fehlermeldungen, ohne Zugangsdaten. |
 

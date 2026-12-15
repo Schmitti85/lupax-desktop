@@ -15,7 +15,7 @@ sealed class MiniWindow : Form
     const int Pad = 16;
     const int RowH = 24;
 
-    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Pin, Close, Theme }
+    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme }
 
     readonly TrayApp _app;
     readonly Dictionary<Hit, Rectangle> _hits = new();
@@ -50,7 +50,7 @@ sealed class MiniWindow : Form
         DoubleBuffered = true;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath); } catch { }
         EnsureFonts();
-        Size = new Size(S(LogicalWidth), S(380));
+        Size = new Size(S(LogicalWidth), S(440));
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
     }
 
@@ -169,12 +169,13 @@ sealed class MiniWindow : Form
         Location = new Point(Math.Max(wa.Left, px), Math.Max(wa.Top, py));
     }
 
-    /// <summary>Neu zeichnen; bei geänderter Höhe (z. B. 5 statt 7 Tage) Größe anpassen.</summary>
+    /// <summary>Neu zeichnen; bei geänderter Höhe (Kompaktmodus / 7 Tage) Größe anpassen.</summary>
     public void UpdateView()
     {
         if (IsDisposed) return;
         int oldH = Height;
         UpdateLayoutSize();
+        // Tray-Position: nach Höhenwechsel neu unten rechts ausrichten.
         if (Visible && Height != oldH && !_placedByUser) Place(Screen.FromControl(this));
         Invalidate();
     }
@@ -184,17 +185,17 @@ sealed class MiniWindow : Form
         EnsureFonts();
         int h = S(Render(null));
         var sz = new Size(S(LogicalWidth), h);
-        if (Size != sz)
-        {
-            if (_placedByUser)
-            {
-                // Oben links bleibt fest, unten nicht aus dem Bildschirm schieben.
-                var wa = Screen.FromControl(this).WorkingArea;
-                Size = sz;
-                if (Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
-            }
-            else Size = sz;
-        }
+        if (Size == sz) return;
+        int oldBottom = Bottom;
+        Size = sz;
+        if (!Visible || !_placedByUser) return;
+        // Angepinnt: Unterkante festhalten (Kompaktmodus), nicht nach oben von der Taskleiste wegspringen.
+        var wa = Screen.FromControl(this).WorkingArea;
+        int y = oldBottom - Height;
+        Top = Math.Max(wa.Top, Math.Min(y, wa.Bottom - Height));
+        if (Right > wa.Right) Left = Math.Max(wa.Left, wa.Right - Width);
+        if (Left < wa.Left) Left = wa.Left;
+        _app.SaveWindowPosition(Location);
     }
 
     protected override void OnDeactivate(EventArgs e)
@@ -254,9 +255,9 @@ sealed class MiniWindow : Form
         Hit.Title => false,
         Hit.Break => !_app.Busy && _app.State.Status?.StampedIn == true && !_app.NeedsSetup,
         Hit.StartAt => !_app.Busy && _app.State.Status?.StampedIn != true && !_app.NeedsSetup,
-        Hit.Prev => _app.WeekOffset > -Format.MaxBackWeeks,
-        Hit.Next => _app.WeekOffset < 0,
-        Hit.Today => _app.WeekOffset != 0,
+        Hit.Prev => !_app.CompactMode && _app.WeekOffset > -Format.MaxBackWeeks,
+        Hit.Next => !_app.CompactMode && _app.WeekOffset < 0,
+        Hit.Today => !_app.CompactMode && _app.WeekOffset != 0,
         Hit.None => false,
         _ => true,
     };
@@ -282,6 +283,7 @@ sealed class MiniWindow : Form
     string? TipFor(Hit h) => h switch
     {
         Hit.Theme => "Darstellung: " + ThemeModes.Name(_app.ThemeMode) + " – klicken für " + ThemeModes.Name(ThemeModes.Next(_app.ThemeMode)),
+        Hit.Compact => _app.CompactMode ? "Wochenansicht anzeigen" : "Kompaktmodus",
         Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (klicken zum Ausschalten)" : "Immer im Vordergrund",
         Hit.Close => "Ausblenden (Esc)",
         Hit.Msg => _msgFull != null ? _msgFull + "\n(klicken für den ganzen Hinweis)" : null,
@@ -333,6 +335,7 @@ sealed class MiniWindow : Form
             case Hit.Prev: _app.PrevWeek(); break;
             case Hit.Next: _app.NextWeek(); break;
             case Hit.Today: _app.TodayWeek(); break;
+            case Hit.Compact: _app.SetCompactMode(!_app.CompactMode); break;
             case Hit.Pin: _app.SetAlwaysOnTop(!_app.AlwaysOnTop); break;
             case Hit.Close: Hide(); break;
             case Hit.Theme: _app.SetThemeMode(ThemeModes.Next(_app.ThemeMode)); break;
@@ -396,26 +399,34 @@ sealed class MiniWindow : Form
         Rectangle R(int x, int yy, int w, int h) => new(S(x), S(yy), S(w), S(h));
         void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl) { if (g != null) TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis); }
 
-        // ---- Kopf: LUPAX, rechts Hell/Dunkel, Anheften und Schließen
-        Txt("LUPAX", _fBrand, R(Pad, y, 120, 18), th.Text, TfLeft);
+        // ---- Kopf: LUPAX, rechts Kompakt, Hell/Dunkel, Anheften und Schließen
+        Txt("LUPAX", _fBrand, R(Pad, y, 100, 18), th.Text, TfLeft);
         {
             var close = R(W - Pad - 22, y - 2, 22, 22);
             var pin = R(W - Pad - 48, y - 2, 22, 22);
             var themeBtn = R(W - Pad - 74, y - 2, 22, 22);
+            var compactBtn = R(W - Pad - 100, y - 2, 22, 22);
             if (g != null)
             {
                 _hits[Hit.Close] = close;
                 _hits[Hit.Pin] = pin;
                 _hits[Hit.Theme] = themeBtn;
+                _hits[Hit.Compact] = compactBtn;
                 // Segoe MDL2 Assets: E706 = Sonne (Hell), E708 = Mond (Dunkel), E7F4 = Bildschirm (System)
                 string themeGlyph = _app.ThemeMode switch { ThemeModes.Light => "", ThemeModes.Dark => "", _ => "" };
-                if (_hover == Hit.Theme) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(themeBtn, S(5)); g.FillPath(hb, hp); }
-                Txt(themeGlyph, _fIcon, themeBtn, th.Muted, TfCenter);
-                foreach (var (hit, rect) in new[] { (Hit.Pin, pin), (Hit.Close, close) })
+                // E70E = ChevronUp (Kompakt), E70D = ChevronDown (Woche zeigen)
+                string compactGlyph = _app.CompactMode ? "\uE70D" : "\uE70E";
+                foreach (var (hit, rect, glyph, color) in new[]
+                {
+                    (Hit.Compact, compactBtn, compactGlyph, _app.CompactMode ? th.In : th.Muted),
+                    (Hit.Theme, themeBtn, themeGlyph, th.Muted),
+                    (Hit.Pin, pin, _app.AlwaysOnTop ? "\uE840" : "\uE718", _app.AlwaysOnTop ? th.In : th.Muted),
+                    (Hit.Close, close, "\uE711", th.Muted),
+                })
+                {
                     if (_hover == hit) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(rect, S(5)); g.FillPath(hb, hp); }
-                // Segoe MDL2 Assets: E718 = Anheften, E840 = angeheftet, E711 = Schließen
-                Txt(_app.AlwaysOnTop ? "\uE840" : "\uE718", _fIcon, pin, _app.AlwaysOnTop ? th.In : th.Muted, TfCenter);
-                Txt("\uE711", _fIcon, close, th.Muted, TfCenter);
+                    Txt(glyph, _fIcon, rect, color, TfCenter);
+                }
             }
         }
         y += 18 + 4;
@@ -537,6 +548,21 @@ sealed class MiniWindow : Form
         }
         y += 18 + 6;
 
+        // ---- Kompaktmodus: nur Status / Buttons / Meldung; Wochenansicht und Fußzeile ausblenden
+        if (_app.CompactMode)
+        {
+            if (g != null)
+            {
+                _hits.Remove(Hit.Prev);
+                _hits.Remove(Hit.Next);
+                _hits.Remove(Hit.Today);
+                _hits.Remove(Hit.Title);
+                _titleFull = null;
+            }
+            y += 6;
+            return y;
+        }
+
         // ---- Trennlinie
         if (g != null) { using var lp = new Pen(th.Line, Math.Max(1, S(1))); g.DrawLine(lp, S(Pad), S(y), S(W - Pad), S(y)); }
         y += 1 + 8;
@@ -587,7 +613,7 @@ sealed class MiniWindow : Form
         }
         y += 24 + 4;
 
-        // ---- Tage
+        // ---- Tage Mo–So (leere Wochenend-Zeilen gedämpft)
         if (disp == null)
         {
             Txt(_app.WeekLoading ? "Lade Woche …" : "Wochenübersicht nicht verfügbar", _fSmall, R(Pad, y, W - 2 * Pad, RowH), th.Muted, TfLeft);
@@ -605,7 +631,7 @@ sealed class MiniWindow : Form
                     var color = r.Today ? th.Text : (muted ? th.Faint : th.Muted);
                     var font = r.Today || r.Open ? _fRowBold : _fRow;
                     int ry = y, rh = RowH - 2;
-                    Txt(r.Label, font, R(Pad, ry, 80, rh), r.Future ? th.Faint : th.Text, TfLeft);
+                    Txt(r.Label, font, R(Pad, ry, 80, rh), r.Future || r.Empty ? th.Faint : th.Text, TfLeft);
                     Txt(r.Times, font, R(Pad + 80, ry, 96, rh), r.Empty ? th.Faint : color, TfRight);
                     Txt(r.Brk, _fSmall, R(Pad + 80 + 96 + 14, ry, 74, rh), r.Today ? th.Muted : th.Faint, TfLeft);
                     Txt(r.Dur, r.Empty ? _fRow : _fRowBold, R(W - Pad - 50, ry, 50, rh), r.Open ? th.In : (r.Empty || r.Future ? th.Faint : th.Text), TfRight);

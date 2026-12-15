@@ -18,7 +18,7 @@ sealed class TrayApp : ApplicationContext
     readonly Icon _icoIn, _icoBreak, _icoOut, _icoOffline;
     readonly ToolStripMenuItem _miThemeSystem, _miThemeLight, _miThemeDark, _miTheme;
     readonly ToolStripMenuItem _miBreak, _miStartAt;
-    readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
+    readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miCompact, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
     readonly RegisteredWaitHandle? _showWait;
 
     // ---- Zustand für das Fenster
@@ -36,6 +36,7 @@ sealed class TrayApp : ApplicationContext
     public string? Flash => _flash != null && DateTime.Now < _flashUntil ? _flash : null;
     public bool FlashWarn => _flashWarn;
     public bool AlwaysOnTop => Store.Settings.AlwaysOnTop;
+    public bool CompactMode => Store.Settings.CompactMode;
     public string ThemeMode => ThemeModes.Normalize(Store.Settings.ThemeMode);
     public Theme CurrentTheme => Theme.For(ThemeMode);
     public bool NeedsSetup => !_svc.HasCredentials;
@@ -63,6 +64,7 @@ sealed class TrayApp : ApplicationContext
         _miStartAt = new ToolStripMenuItem("Kommen mit Startzeit …", null, (_, _) => _ = ClockInWithStartAsync());
         _miShow = new ToolStripMenuItem("Fenster anzeigen", null, (_, _) => ShowWindow());
         _miTop = new ToolStripMenuItem("Immer im Vordergrund", null, (_, _) => SetAlwaysOnTop(!AlwaysOnTop));
+        _miCompact = new ToolStripMenuItem("Kompaktmodus", null, (_, _) => SetCompactMode(!CompactMode));
         _miAutostart = new ToolStripMenuItem("Mit Windows starten", null, (_, _) => ToggleAutostart());
         _miOrg = new ToolStripMenuItem("Organisation wählen …", null, (_, _) => ChooseOrganization());
         _miCreds = new ToolStripMenuItem("Zugangsdaten ändern …", null, (_, _) => OpenLogin(null));
@@ -79,7 +81,7 @@ sealed class TrayApp : ApplicationContext
         if (_miTheme.DropDown is ToolStripDropDownMenu themeDd) { themeDd.ShowImageMargin = false; themeDd.ShowCheckMargin = true; }
         _menu.Items.AddRange(new ToolStripItem[]
         {
-            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miAutostart, _miTheme, new ToolStripSeparator(),
+            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, new ToolStripSeparator(),
             _miOrg, _miCreds, new ToolStripSeparator(), _miRefresh, _miAutoUpdate, _miVersion, new ToolStripSeparator(), _miExit,
         });
         _menu.Opening += (_, _) => UpdateMenu();
@@ -482,6 +484,7 @@ sealed class TrayApp : ApplicationContext
         _miStartAt.Enabled = !Busy;
         _miShow.Text = _win.Visible ? "Fenster ausblenden" : "Fenster anzeigen";
         _miTop.Checked = AlwaysOnTop;
+        _miCompact.Checked = CompactMode;
         _miAutostart.Checked = Autostart.IsEnabled;
         _miOrg.Enabled = !NeedsSetup;
         _miRefresh.Enabled = !_updating;
@@ -524,6 +527,14 @@ sealed class TrayApp : ApplicationContext
         if (!on) { Store.Settings.WindowLeft = null; Store.Settings.WindowTop = null; }
         Store.SaveSettings();
         _win.ApplyTopMost();
+    }
+
+    /// <summary>Kompaktmodus (Wochenansicht aus) speichern und Fensterhöhe anpassen.</summary>
+    public void SetCompactMode(bool on)
+    {
+        Store.Settings.CompactMode = on;
+        Store.SaveSettings();
+        _win.UpdateView();
     }
 
     /// <summary>Darstellung wählen (System/Hell/Dunkel), speichern und sofort anwenden.</summary>
