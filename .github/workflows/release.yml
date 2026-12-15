@@ -1,0 +1,75 @@
+# Baut bei einem Tag "v*" (z. B. v1.2.0) die EXE und veröffentlicht sie als GitHub Release
+# mit den Dateien LupaxDesktop.exe und LupaxDesktop.exe.sha256. Die App sucht über
+# "Nach Updates suchen" nach dem neuesten Release (Repo: UpdateLogic.ReleaseRepo in
+# src/Lupax.Core/Updates.cs).
+#
+# Standard: Das Release wird in DIESEM Repo erstellt (öffentliches Repo, eingebautes Token).
+#
+# Option "Quellcode privat, Releases in einem separaten öffentlichen Repo":
+#   1. Öffentliches Repo anlegen, z. B. Schmitti85/lupax-desktop-releases (leer reicht).
+#   2. In diesem Repo unter Settings → Secrets and variables → Actions:
+#        - Variable RELEASES_REPO = Schmitti85/lupax-desktop-releases
+#        - Secret   RELEASES_TOKEN = Fine-grained Personal Access Token, nur für das
+#          Releases-Repo, Berechtigung "Contents: Read and write".
+#   3. In src/Lupax.Core/Updates.cs ReleaseRepo auf dasselbe Repo setzen und neu taggen.
+#   Ohne RELEASES_REPO wird wie bisher in diesem Repo veröffentlicht.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TARGET_REPO: ${{ vars.RELEASES_REPO != '' && vars.RELEASES_REPO || github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Version aus dem Tag
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v", "V")
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Tag muss vX.Y.Z sein, ist: ${{ github.ref_name }}" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Tests
+        run: dotnet test tests/Lupax.Core.Tests -c Release
+
+      - name: EXE veröffentlichen
+        run: >
+          dotnet publish src/LupaxDesktop -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:Version=${{ steps.ver.outputs.version }}
+          -o publish
+
+      - name: Prüfsumme
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash publish/LupaxDesktop.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  LupaxDesktop.exe" | Out-File -Encoding ascii -NoNewline publish/LupaxDesktop.exe.sha256
+          Get-Content publish/LupaxDesktop.exe.sha256
+
+      - name: Release erstellen
+        env:
+          # Separates Repo: PAT aus RELEASES_TOKEN; sonst das eingebaute Token dieses Repos.
+          GH_TOKEN: ${{ vars.RELEASES_REPO != '' && secrets.RELEASES_TOKEN || github.token }}
+        shell: pwsh
+        run: |
+          $title = "Lupax Desktop ${{ steps.ver.outputs.version }}"
+          if ("$env:TARGET_REPO" -eq "${{ github.repository }}") {
+            gh release create "${{ github.ref_name }}" publish/LupaxDesktop.exe publish/LupaxDesktop.exe.sha256 --repo "$env:TARGET_REPO" --title $title --generate-notes
+          } else {
+            # Im Releases-Repo gibt es diesen Commit nicht: der Tag wird dort auf dem Standard-Branch angelegt.
+            gh release create "${{ github.ref_name }}" publish/LupaxDesktop.exe publish/LupaxDesktop.exe.sha256 --repo "$env:TARGET_REPO" --title $title --notes "Automatisch gebaut aus ${{ github.repository }}@${{ github.sha }}"
+          }

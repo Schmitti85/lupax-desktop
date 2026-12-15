@@ -1,0 +1,23 @@
+# Build-Ausgaben
+bin/
+obj/
+publish/
+publish-tmp/
+release/
+artifacts/
+TestResults/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Node (Referenz-Tests)
+node_modules/
+
+# Sonstiges
+*.log
+.DS_Store
+Thumbs.db

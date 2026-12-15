@@ -1,0 +1,121 @@
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace Lupax.Core;
+
+/// <summary>Fehler mit HTTP-Status (0 = keine Verbindung bzw. lokaler Fehler) wie mkErr() im Widget.</summary>
+public class LupaxException : Exception
+{
+    public int Status { get; }
+    public string? Slug { get; }
+    public LupaxException(string message, int status, string? slug = null, Exception? inner = null) : base(message, inner)
+    {
+        Status = status;
+        Slug = slug;
+    }
+}
+
+/// <summary>Zugangsdaten zur Laufzeit (Passwort nur im Speicher; auf der Platte nur verschlüsselt).</summary>
+public class Credentials
+{
+    public string Email { get; set; } = "";
+    public string Password { get; set; } = "";
+    public string Token { get; set; } = "";
+    public string OrgId { get; set; } = "";
+}
+
+/// <summary>Stempelstatus wie normalizeCurrent() im Widget.</summary>
+public class StampStatus
+{
+    public bool StampedIn { get; set; }
+    public string? Id { get; set; }
+    public string? Organization { get; set; }
+    public DateTimeOffset? DateIn { get; set; }
+    /// <summary>Timer-Start: date_in + Pausen, damit (jetzt - Since) die Netto-Zeit ergibt.</summary>
+    public DateTimeOffset? Since { get; set; }
+    public bool OnBreak { get; set; }
+    public double NetMs { get; set; }
+    public bool Old { get; set; }
+    public DateTimeOffset ServerTime { get; set; }
+
+    /// <summary>Rohantwort von /current (für Gehen), wird nicht gespeichert.</summary>
+    [JsonIgnore] public JsonObject? Raw { get; set; }
+
+    /// <summary>Aktuelle Netto-Arbeitszeit: läuft lokal weiter, während einer Pause eingefroren.</summary>
+    public double LiveNetMs(DateTimeOffset now)
+    {
+        if (!StampedIn) return 0;
+        if (OnBreak || Since == null) return NetMs;
+        return Math.Max(0, (now - Since.Value).TotalMilliseconds);
+    }
+}
+
+public class WeekEntry
+{
+    public string? Id { get; set; }
+    public DateTimeOffset DateIn { get; set; }
+    public DateTimeOffset? DateOut { get; set; }
+    public double? NetMs { get; set; }
+    public double? BreakMs { get; set; }
+}
+
+/// <summary>Wochenliste wie normalizeWeek() im Widget.</summary>
+public class WeekData
+{
+    public string Key { get; set; } = "";
+    public string From { get; set; } = "";
+    public string To { get; set; } = "";
+    public List<WeekEntry> Rows { get; set; } = new();
+    public double? WeekWorkMs { get; set; }
+    public bool WeekHasOpen { get; set; }
+    public long FetchedAt { get; set; }
+}
+
+public class DayRow
+{
+    public string Label { get; set; } = "";
+    public bool Today { get; set; }
+    public bool Future { get; set; }
+    public bool Empty { get; set; }
+    public bool Open { get; set; }
+    public string Times { get; set; } = "–";
+    public string Brk { get; set; } = "";
+    public string Dur { get; set; } = "–";
+}
+
+public class WeekDisplay
+{
+    public List<DayRow> Rows { get; set; } = new();
+    public double SumMs { get; set; }
+    public string Title { get; set; } = "";
+}
+
+public class Organization
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    /// <summary>Feld "company" der Organisation (roh, für den Kommen-Aufruf).</summary>
+    [JsonIgnore] public JsonNode? Company { get; set; }
+    public bool HasCompany { get; set; }
+    public override string ToString() => string.IsNullOrEmpty(Title) ? "Organisation " + Id : Title;
+}
+
+/// <summary>Zustand für die Anzeige, wie loadState() im Widget.</summary>
+public class AppState
+{
+    public bool NeedsSetup { get; set; }
+    public StampStatus? Status { get; set; }
+    public string? Overtime { get; set; }
+    public bool Offline { get; set; }
+    public bool AuthFailed { get; set; }
+    public string? Error { get; set; }
+    public long? SavedAt { get; set; }
+}
+
+public class ToggleResult
+{
+    public bool Ok { get; set; }
+    public string Message { get; set; } = "";
+    public StampStatus? Status { get; set; }
+    public bool AuthFailed { get; set; }
+}

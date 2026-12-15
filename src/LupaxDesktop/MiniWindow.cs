@@ -1,0 +1,631 @@
+using System.Drawing.Drawing2D;
+using Lupax.Core;
+using Microsoft.Win32;
+
+namespace LupaxDesktop;
+
+/// <summary>
+/// Mini-Fenster nach dem Vorbild des großen iOS-Widgets: „LUPAX“, Status, große Live-Zeit, Kommen/Gehen-Button,
+/// darunter die Woche mit ◀ ▶ und „Heute“. Komplett selbst gezeichnet (keine Standard-Steuerelemente),
+/// damit hell/dunkel und hohe DPI-Werte einheitlich aussehen.
+/// </summary>
+sealed class MiniWindow : Form
+{
+    const int LogicalWidth = 340;
+    const int Pad = 16;
+    const int RowH = 24;
+
+    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Pin, Close, Theme }
+
+    readonly TrayApp _app;
+    readonly Dictionary<Hit, Rectangle> _hits = new();
+    Hit _hover = Hit.None, _down = Hit.None;
+    Theme _theme;
+    readonly ToolTip _tip = new() { InitialDelay = 400, ReshowDelay = 200, AutoPopDelay = 6000 };
+    Font _fClock = null!, _fButtonSmall = null!, _fHeadSmall = null!, _fBrand = null!, _fStatus = null!, _fSmall = null!, _fTime = null!, _fButton = null!, _fHead = null!, _fRow = null!, _fRowBold = null!, _fIcon = null!, _fNav = null!;
+    int _fontDpi;
+    bool _placedByUser;
+
+    public bool AllowClose { get; set; }
+    /// <summary>&gt; 0: ein Dialog/Popup liegt davor – Fenster nicht bei Fokusverlust ausblenden.</summary>
+    public int HoldOpen { get; set; }
+    // Volltexte, wenn eine Zeile im Fenster gekürzt (…) dargestellt wird
+    string? _msgFull, _statusFull, _titleFull;
+    bool _msgWarn;
+
+    public MiniWindow(TrayApp app)
+    {
+        _app = app;
+        _theme = Theme.For(app.ThemeMode);
+        Text = "Lupax";
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+        KeyPreview = true;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        BackColor = _theme.Bg;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        DoubleBuffered = true;
+        try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath); } catch { }
+        EnsureFonts();
+        Size = new Size(S(LogicalWidth), S(380));
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+    }
+
+    float K => DeviceDpi / 96f;
+    int S(float v) => (int)Math.Round(v * K);
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW: nicht in Alt+Tab / Taskleiste
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Native.RoundCorners(Handle, _theme.Line);
+    }
+
+    void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category != UserPreferenceCategory.General && e.Category != UserPreferenceCategory.VisualStyle && e.Category != UserPreferenceCategory.Color) return;
+        try
+        {
+            if (IsDisposed) return;
+            BeginInvoke(new Action(ApplyTheme));
+        }
+        catch { }
+    }
+
+    /// <summary>Darstellung (System/Hell/Dunkel) neu anwenden.</summary>
+    public void ApplyTheme()
+    {
+        if (IsDisposed) return;
+        _theme = Theme.For(_app.ThemeMode);
+        BackColor = _theme.Bg;
+        if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Line);
+        _hover = Hit.None;
+        _tip.SetToolTip(this, null);
+        Invalidate();
+    }
+
+    void EnsureFonts()
+    {
+        if (_fontDpi == DeviceDpi && _fBrand != null) return;
+        foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
+        _fontDpi = DeviceDpi;
+        Font F(string name, float px, FontStyle st = FontStyle.Regular) => new(name, px * K, st, GraphicsUnit.Pixel);
+        _fBrand = F("Segoe UI", 12.5f, FontStyle.Bold);
+        _fStatus = F("Segoe UI Semibold", 12.5f);
+        _fSmall = F("Segoe UI", 11.5f);
+        _fTime = F("Segoe UI Semibold", 34f);
+        _fButton = F("Segoe UI Semibold", 17f);
+        _fButtonSmall = F("Segoe UI Semibold", 15f);
+        _fClock = F("Segoe MDL2 Assets", 18f);
+        _fHead = F("Segoe UI Semibold", 12.5f);
+        _fHeadSmall = F("Segoe UI Semibold", 11f);
+        _fRow = F("Segoe UI", 12.5f);
+        _fRowBold = F("Segoe UI Semibold", 12.5f);
+        _fIcon = F("Segoe MDL2 Assets", 11f);
+        _fNav = F("Segoe MDL2 Assets", 11f);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        EnsureFonts();
+        UpdateView();
+    }
+
+    // ------------------------------------------------------------ Anzeigen / Position
+
+    public void ShowNearTray()
+    {
+        ApplyTopMost();
+        UpdateLayoutSize();
+        Place(Screen.FromPoint(Cursor.Position));
+        if (!Visible) Show();
+        Activate();
+    }
+
+    public void ApplyTopMost()
+    {
+        TopMost = _app.AlwaysOnTop;
+        if (!_app.AlwaysOnTop) _placedByUser = false;
+        Invalidate();
+    }
+
+    void Place(Screen screen)
+    {
+        var st = _app.Store.Settings;
+        if (_app.AlwaysOnTop && st.WindowLeft is int l && st.WindowTop is int t)
+        {
+            var r = new Rectangle(l, t, Width, Height);
+            var scr = Screen.FromRectangle(r).WorkingArea;
+            if (scr.IntersectsWith(r))
+            {
+                int x = Math.Max(scr.Left, Math.Min(l, scr.Right - Width));
+                int y = Math.Max(scr.Top, Math.Min(t, scr.Bottom - Height));
+                Location = new Point(x, y);
+                _placedByUser = true;
+                return;
+            }
+        }
+        _placedByUser = false;
+        var wa = screen.WorkingArea;
+        var b = screen.Bounds;
+        int m = S(12);
+        int px = wa.Right - Width - m;
+        int py = wa.Bottom - Height - m;
+        if (wa.Left > b.Left) px = wa.Left + m;   // Taskleiste links
+        if (wa.Top > b.Top) py = wa.Top + m;      // Taskleiste oben
+        Location = new Point(Math.Max(wa.Left, px), Math.Max(wa.Top, py));
+    }
+
+    /// <summary>Neu zeichnen; bei geänderter Höhe (z. B. 5 statt 7 Tage) Größe anpassen.</summary>
+    public void UpdateView()
+    {
+        if (IsDisposed) return;
+        int oldH = Height;
+        UpdateLayoutSize();
+        if (Visible && Height != oldH && !_placedByUser) Place(Screen.FromControl(this));
+        Invalidate();
+    }
+
+    void UpdateLayoutSize()
+    {
+        EnsureFonts();
+        int h = S(Render(null));
+        var sz = new Size(S(LogicalWidth), h);
+        if (Size != sz)
+        {
+            if (_placedByUser)
+            {
+                // Oben links bleibt fest, unten nicht aus dem Bildschirm schieben.
+                var wa = Screen.FromControl(this).WorkingArea;
+                Size = sz;
+                if (Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
+            }
+            else Size = sz;
+        }
+    }
+
+    protected override void OnDeactivate(EventArgs e)
+    {
+        base.OnDeactivate(e);
+        if (HoldOpen > 0 || OwnedForms.Any(f => f.Visible)) return;
+        if (!_app.AlwaysOnTop && Visible) Hide();
+    }
+
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        if (_app.AlwaysOnTop) { _placedByUser = true; _app.SaveWindowPosition(Location); }
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Escape) Hide();
+        else if (e.KeyCode == Keys.Left) _app.PrevWeek();
+        else if (e.KeyCode == Keys.Right) _app.NextWeek();
+        else if (e.KeyCode == Keys.Home) _app.TodayWeek();
+        else if (e.KeyCode == Keys.F5) _ = _app.RefreshAsync(true);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        // Alt+F4 o. Ä. blendet nur aus; Beenden über das Tray-Menü.
+        if (!AllowClose && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); return; }
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            _tip.Dispose();
+            foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    // ------------------------------------------------------------ Maus
+
+    Hit HitAt(Point p)
+    {
+        foreach (var kv in _hits) if (kv.Value.Contains(p)) return kv.Key;
+        return Hit.None;
+    }
+
+    bool IsHitEnabled(Hit h) => h switch
+    {
+        Hit.Toggle => !_app.Busy,
+        Hit.Msg => _msgFull != null,
+        Hit.Status => false,
+        Hit.Title => false,
+        Hit.Break => !_app.Busy && _app.State.Status?.StampedIn == true && !_app.NeedsSetup,
+        Hit.StartAt => !_app.Busy && _app.State.Status?.StampedIn != true && !_app.NeedsSetup,
+        Hit.Prev => _app.WeekOffset > -Format.MaxBackWeeks,
+        Hit.Next => _app.WeekOffset < 0,
+        Hit.Today => _app.WeekOffset != 0,
+        Hit.None => false,
+        _ => true,
+    };
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var h = HitAt(e.Location);
+        if (!IsHitEnabled(h)) h = Hit.None;
+        var raw = HitAt(e.Location);
+        if (h != _hover)
+        {
+            _hover = h;
+            Cursor = h == Hit.None ? Cursors.Default : Cursors.Hand;
+            Invalidate();
+        }
+        var tip = TipFor(raw);
+        if (tip != _tipText) { _tipText = tip; _tip.SetToolTip(this, tip); }
+    }
+
+    string? _tipText;
+
+    string? TipFor(Hit h) => h switch
+    {
+        Hit.Theme => "Darstellung: " + ThemeModes.Name(_app.ThemeMode) + " – klicken für " + ThemeModes.Name(ThemeModes.Next(_app.ThemeMode)),
+        Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (klicken zum Ausschalten)" : "Immer im Vordergrund",
+        Hit.Close => "Ausblenden (Esc)",
+        Hit.Msg => _msgFull != null ? _msgFull + "\n(klicken für den ganzen Hinweis)" : null,
+        Hit.Status => _statusFull,
+        Hit.Title => _titleFull,
+        Hit.StartAt => _app.State.Status?.StampedIn != true ? "Kommen mit Startzeit … (falls du vergessen hast einzustempeln)" : null,
+        Hit.Break => _app.State.Status?.StampedIn == true ? (_app.State.Status.OnBreak ? "Pause beenden und weiterarbeiten" : "Pause starten") : null,
+        Hit.Prev => "Vorherige Woche (←)",
+        Hit.Next => _app.WeekOffset < 0 ? "Nächste Woche (→)" : null,
+        Hit.Today => _app.WeekOffset != 0 ? "Zur aktuellen Woche (Pos1)" : null,
+        _ => null,
+    };
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_hover != Hit.None) { _hover = Hit.None; Cursor = Cursors.Default; Invalidate(); }
+        if (_tipText != null) { _tipText = null; _tip.SetToolTip(this, null); }
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        _down = HitAt(e.Location);
+        if (_down is Hit.Status or Hit.Title || (_down == Hit.Msg && _msgFull == null)) _down = Hit.None;
+        if (_down == Hit.None)
+        {
+            // Fenster an freien Stellen verschieben (Position wird bei „Immer im Vordergrund“ gemerkt).
+            Native.ReleaseCapture();
+            Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button != MouseButtons.Left) return;
+        var h = HitAt(e.Location);
+        var d = _down;
+        _down = Hit.None;
+        if (h != d || !IsHitEnabled(h)) return;
+        switch (h)
+        {
+            case Hit.Toggle: _ = _app.ToggleAsync(); break;
+            case Hit.Msg: if (_msgFull != null) _app.ShowHint(_msgFull, _msgWarn); break;
+            case Hit.Break: _ = _app.ToggleBreakAsync(); break;
+            case Hit.StartAt: _ = _app.ClockInWithStartAsync(); break;
+            case Hit.Prev: _app.PrevWeek(); break;
+            case Hit.Next: _app.NextWeek(); break;
+            case Hit.Today: _app.TodayWeek(); break;
+            case Hit.Pin: _app.SetAlwaysOnTop(!_app.AlwaysOnTop); break;
+            case Hit.Close: Hide(); break;
+            case Hit.Theme: _app.SetThemeMode(ThemeModes.Next(_app.ThemeMode)); break;
+        }
+    }
+
+    // ------------------------------------------------------------ Zeichnen
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        EnsureFonts();
+        var g = e.Graphics;
+        g.Clear(_theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Render(g);
+        // Feiner Rahmen (unter Windows 10 ohne abgerundete Ecken sichtbar)
+        using var pen = new Pen(_theme.Line);
+        g.SmoothingMode = SmoothingMode.None;
+        g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+    }
+
+    static GraphicsPath RoundRect(Rectangle r, int radius)
+    {
+        var p = new GraphicsPath();
+        int d = Math.Max(1, radius * 2);
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    const TextFormatFlags TfLeft = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+    const TextFormatFlags TfRight = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+    const TextFormatFlags TfCenter = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+    /// <summary>Farbe a mit Anteil t in Richtung b mischen (GDI-Text kennt keine Transparenz).</summary>
+    static Color Blend(Color a, Color b, float t) => Color.FromArgb(
+        (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+    static int TextW(string s, Font f) => TextRenderer.MeasureText(s, f, new Size(int.MaxValue, int.MaxValue), TfLeft).Width;
+
+    /// <summary>
+    /// Berechnet das Layout (in logischen 96-dpi-Pixeln) und zeichnet, wenn g gesetzt ist. Liefert die logische Höhe.
+    /// Layout und Zeichnen teilen sich so denselben Code.
+    /// </summary>
+    int Render(Graphics? g)
+    {
+        var th = _theme;
+        var now = Js.Now();
+        var state = _app.State;
+        var st = state.Status;
+        bool stampedIn = st?.StampedIn == true;
+        var statusText = _app.StatusLine(out _, out bool onBreak);
+        var statusColor = _app.NeedsSetup || (st == null && state.Offline) ? th.Warn : stampedIn ? (onBreak ? th.Break : th.In) : th.Out;
+        if (g != null) _hits.Clear();
+
+        int W = LogicalWidth;
+        int y = 12;
+        Rectangle R(int x, int yy, int w, int h) => new(S(x), S(yy), S(w), S(h));
+        void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl) { if (g != null) TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis); }
+
+        // ---- Kopf: LUPAX, rechts Hell/Dunkel, Anheften und Schließen
+        Txt("LUPAX", _fBrand, R(Pad, y, 120, 18), th.Text, TfLeft);
+        {
+            var close = R(W - Pad - 22, y - 2, 22, 22);
+            var pin = R(W - Pad - 48, y - 2, 22, 22);
+            var themeBtn = R(W - Pad - 74, y - 2, 22, 22);
+            if (g != null)
+            {
+                _hits[Hit.Close] = close;
+                _hits[Hit.Pin] = pin;
+                _hits[Hit.Theme] = themeBtn;
+                // Segoe MDL2 Assets: E706 = Sonne (Hell), E708 = Mond (Dunkel), E7F4 = Bildschirm (System)
+                string themeGlyph = _app.ThemeMode switch { ThemeModes.Light => "", ThemeModes.Dark => "", _ => "" };
+                if (_hover == Hit.Theme) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(themeBtn, S(5)); g.FillPath(hb, hp); }
+                Txt(themeGlyph, _fIcon, themeBtn, th.Muted, TfCenter);
+                foreach (var (hit, rect) in new[] { (Hit.Pin, pin), (Hit.Close, close) })
+                    if (_hover == hit) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(rect, S(5)); g.FillPath(hb, hp); }
+                // Segoe MDL2 Assets: E718 = Anheften, E840 = angeheftet, E711 = Schließen
+                Txt(_app.AlwaysOnTop ? "\uE840" : "\uE718", _fIcon, pin, _app.AlwaysOnTop ? th.In : th.Muted, TfCenter);
+                Txt("\uE711", _fIcon, close, th.Muted, TfCenter);
+            }
+        }
+        y += 18 + 4;
+
+        // ---- Status: „● Eingestempelt · Konto +3:30 h“ … „seit 13:17 Uhr“
+        {
+            int x = Pad;
+            string dot = "● ";
+            if (g != null)
+            {
+                Txt(dot, _fSmall, R(x, y, 14, 18), statusColor, TfLeft);
+                x += 13;
+                int sw = (int)Math.Ceiling(TextW(statusText, _fStatus) / K);
+                Txt(statusText, _fStatus, R(x, y, Math.Min(sw + 2, 200), 18), statusColor, TfLeft);
+                x += Math.Min(sw + 2, 200);
+                string? sinceText = stampedIn && st!.DateIn != null ? "seit " + Format.Hm(st.DateIn.Value) + " Uhr" : null;
+                int sinceW = sinceText != null ? (int)Math.Ceiling(TextW(sinceText, _fSmall) / K) + 2 : 0;
+                bool cut = sw + 2 > 200;
+                if (!string.IsNullOrEmpty(state.Overtime) && !_app.NeedsSetup)
+                {
+                    var ow = Math.Max(0, W - Pad - sinceW - 6 - x);
+                    if (TextW(" · " + state.Overtime, _fSmall) > S(ow)) cut = true;
+                    Txt(" · " + state.Overtime, _fSmall, R(x, y, ow, 18), th.Muted, TfLeft);
+                }
+                _statusFull = cut ? statusText + (string.IsNullOrEmpty(state.Overtime) ? "" : " · " + state.Overtime) + (sinceText != null ? " · " + sinceText : "") : null;
+                _hits[Hit.Status] = R(Pad, y, W - 2 * Pad - sinceW, 18);
+                if (sinceText != null) Txt(sinceText, _fSmall, R(W - Pad - sinceW, y, sinceW, 18), th.Muted, TfRight);
+            }
+        }
+        y += 18 + 6;
+
+        // ---- Große Live-Zeit (lokal: jetzt − date_in − Pausen)
+        {
+            string time; Color c;
+            if (stampedIn) { time = Format.Hms(st!.LiveNetMs(now)); c = onBreak ? th.Break : th.Text; }
+            else { time = "–:––:––"; c = th.Faint; }
+            Txt(time, _fTime, R(Pad, y, W - 2 * Pad, 44), c, TfCenter);
+        }
+        y += 44;
+        if (stampedIn && st!.Old)
+        {
+            Txt("Offene Buchung prüfen", _fSmall, R(Pad, y, W - 2 * Pad, 16), th.Warn, TfCenter);
+            y += 16;
+        }
+        y += 6;
+
+        // ---- Großer Button: ausgestempelt „Kommen“ (grün, volle Breite);
+        //      eingestempelt „Gehen“ (rot, 2/3) + „Pause“ bzw. während der Pause „Weiter“ (orange, 1/3)
+        {
+            var full = R(Pad, y, W - 2 * Pad, 48);
+            bool split = stampedIn && !_app.NeedsSetup;
+            bool clockBtn = !stampedIn && !_app.NeedsSetup;   // ausgestempelt: kleiner Uhr-Button rechts neben „Kommen“
+            int gap = 8;
+            int inner = W - 2 * Pad - gap;
+            int mainW = split ? (int)Math.Round(inner * 2.0 / 3.0) : clockBtn ? W - 2 * Pad - gap - 48 : W - 2 * Pad;
+            var main = split || clockBtn ? R(Pad, y, mainW, 48) : full;
+            var startAt = R(W - Pad - 48, y, 48, 48);
+            var brk = R(Pad + mainW + gap, y, W - 2 * Pad - mainW - gap, 48);
+            if (g != null)
+            {
+                _hits[Hit.Toggle] = main;
+                if (split) _hits[Hit.Break] = brk; else _hits.Remove(Hit.Break);
+                if (clockBtn) _hits[Hit.StartAt] = startAt; else _hits.Remove(Hit.StartAt);
+                if (clockBtn)
+                {
+                    Color cb = th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b");
+                    if (_app.Busy) cb = Color.FromArgb(150, cb);
+                    else if (_hover == Hit.StartAt) cb = ControlPaint.Light(cb, 0.15f);
+                    using (var b3 = new SolidBrush(cb))
+                    using (var p3 = RoundRect(startAt, S(12)))
+                        g.FillPath(b3, p3);
+                    // Segoe MDL2 Assets: E823 = Uhr („Zuletzt verwendet“)
+                    Txt("", _fClock, startAt, th.BtnText, TfCenter);
+                }
+
+                Color bg = _app.NeedsSetup ? th.In : stampedIn ? th.Stop : th.Go;
+                if (_app.Busy) bg = Color.FromArgb(150, bg);
+                else if (_hover == Hit.Toggle) bg = ControlPaint.Light(bg, 0.15f);
+                using (var b = new SolidBrush(bg))
+                using (var p = RoundRect(main, S(12)))
+                    g.FillPath(b, p);
+                string label = _app.BusyKind == "toggle" ? "Bitte warten …" : _app.NeedsSetup ? "Anmelden" : stampedIn ? "■  Gehen" : "▶  Kommen";
+                Txt(label, _fButton, main, th.BtnText, TfCenter);
+
+                if (split)
+                {
+                    Color pb = onBreak ? ColorTranslator.FromHtml("#d97706") : (th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b"));
+                    if (_app.Busy) pb = Color.FromArgb(150, pb);
+                    else if (_hover == Hit.Break) pb = ControlPaint.Light(pb, 0.15f);
+                    using (var b2 = new SolidBrush(pb))
+                    using (var p2 = RoundRect(brk, S(12)))
+                        g.FillPath(b2, p2);
+                    string pl = _app.BusyKind == "break" ? "…" : onBreak ? "▶ Weiter" : "❚❚ Pause";
+                    Txt(pl, _fButtonSmall, brk, th.BtnText, TfCenter);
+                }
+            }
+        }
+        y += 48 + 4;
+
+        // ---- Meldung (nach dem Stempeln) bzw. Offline/Fehler
+        {
+            string? msg = _app.Flash;
+            Color c = _app.FlashWarn ? th.Warn : th.Muted;
+            if (msg == null)
+            {
+                if (state.AuthFailed) { msg = "Anmeldung fehlgeschlagen – Zugangsdaten über das Tray-Menü ändern"; c = th.Warn; }
+                else if (state.Error != null) { msg = state.Error; c = th.Warn; }
+                else if (state.Offline) { msg = "Lupax nicht erreichbar" + (state.SavedAt is long sa ? " · Stand " + Format.Hm(DateTimeOffset.FromUnixTimeMilliseconds(sa)) : ""); c = th.Warn; }
+                else if (_app.NeedsSetup) { msg = "Bitte mit deinem Lupax-Konto anmelden"; c = th.Muted; }
+            }
+            if (g != null)
+            {
+                bool cutMsg = msg != null && TextW(msg, _fSmall) > S(W - 2 * Pad);
+                _msgFull = cutMsg ? msg : null;
+                _msgWarn = c == th.Warn;
+                if (msg != null) _hits[Hit.Msg] = R(Pad, y, W - 2 * Pad, 18); else _hits.Remove(Hit.Msg);
+            }
+            if (msg != null) Txt(msg, _fSmall, R(Pad, y, W - 2 * Pad, 18), c, TfCenter);
+        }
+        y += 18 + 6;
+
+        // ---- Trennlinie
+        if (g != null) { using var lp = new Pen(th.Line, Math.Max(1, S(1))); g.DrawLine(lp, S(Pad), S(y), S(W - Pad), S(y)); }
+        y += 1 + 8;
+
+        // ---- Wochenkopf: „KW 50 · 07.–13. Dez · 33:15 h“  [Heute] ◀ ▶
+        int offset = _app.WeekOffset;
+        var week = _app.Week;
+        if (week != null && week.Key != Format.Ymd(Format.WeekMondayFor(offset, now))) week = null; // gehört zu einer anderen Woche
+        var disp = week != null ? WeekLogic.WeekRows(week, st, now) : null;
+        {
+            // Fest: ◀ Heute ▶ rechts (Layout springt nicht). „Heute“ ist in der aktuellen Woche blass.
+            int navW = 24, todayW = 46, gap = 2;
+            var next = R(W - Pad - navW, y, navW, 24);
+            var today = R(W - Pad - navW - gap - todayW, y + 1, todayW, 22);
+            var prev = R(W - Pad - navW - gap - todayW - gap - navW, y, navW, 24);
+            int right = W - Pad - navW - gap - todayW - gap - navW;
+            if (g != null)
+            {
+                _hits[Hit.Today] = today;
+                bool tEn = IsHitEnabled(Hit.Today);
+                using var tb = new SolidBrush(_hover == Hit.Today && tEn ? th.Hover : th.Bg);
+                using var tp = RoundRect(today, S(11));
+                g.FillPath(tb, tp);
+                using var pen = new Pen(tEn ? th.Line : Blend(th.Line, th.Bg, 0.5f));
+                g.DrawPath(pen, tp);
+                Txt("Heute", _fSmall, today, tEn ? th.In : Blend(th.Faint, th.Bg, 0.45f), TfCenter);
+            }
+            string title = disp != null ? disp.Title : WeekLogic.RangeTitle(Format.WeekMondayFor(offset, now));
+            int titleW = right - Pad - 4;
+            var titleFont = g != null && TextW(title, _fHead) > S(titleW) ? _fHeadSmall : _fHead;
+            Txt(title, titleFont, R(Pad, y, titleW, 24), th.Text, TfLeft);
+            if (g != null)
+            {
+                _titleFull = TextW(title, titleFont) > S(titleW) ? title : null;
+                _hits[Hit.Title] = R(Pad, y, titleW, 24);
+            }
+            if (g != null)
+            {
+                _hits[Hit.Prev] = prev;
+                _hits[Hit.Next] = next;
+                foreach (var (hit, rect, glyph) in new[] { (Hit.Prev, prev, "\uE76B"), (Hit.Next, next, "\uE76C") })
+                {
+                    bool en = IsHitEnabled(hit);
+                    if (_hover == hit && en) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(rect, S(6)); g.FillPath(hb, hp); }
+                    Txt(glyph, _fNav, rect, en ? th.Muted : Blend(th.Faint, th.Bg, 0.45f), TfCenter);
+                }
+            }
+        }
+        y += 24 + 4;
+
+        // ---- Tage
+        if (disp == null)
+        {
+            Txt(_app.WeekLoading ? "Lade Woche …" : "Wochenübersicht nicht verfügbar", _fSmall, R(Pad, y, W - 2 * Pad, RowH), th.Muted, TfLeft);
+            y += RowH;
+        }
+        else
+        {
+            foreach (var r in disp.Rows)
+            {
+                if (g != null)
+                {
+                    var rowRect = R(Pad - 6, y, W - 2 * Pad + 12, RowH - 2);
+                    if (r.Today) { using var b = new SolidBrush(th.TodayBg); using var p = RoundRect(rowRect, S(6)); g.FillPath(b, p); }
+                    bool muted = r.Future || r.Empty;
+                    var color = r.Today ? th.Text : (muted ? th.Faint : th.Muted);
+                    var font = r.Today || r.Open ? _fRowBold : _fRow;
+                    int ry = y, rh = RowH - 2;
+                    Txt(r.Label, font, R(Pad, ry, 80, rh), r.Future ? th.Faint : th.Text, TfLeft);
+                    Txt(r.Times, font, R(Pad + 80, ry, 96, rh), r.Empty ? th.Faint : color, TfRight);
+                    Txt(r.Brk, _fSmall, R(Pad + 80 + 96 + 14, ry, 74, rh), r.Today ? th.Muted : th.Faint, TfLeft);
+                    Txt(r.Dur, r.Empty ? _fRow : _fRowBold, R(W - Pad - 50, ry, 50, rh), r.Open ? th.In : (r.Empty || r.Future ? th.Faint : th.Text), TfRight);
+                }
+                y += RowH;
+            }
+        }
+        y += 4;
+
+        // ---- Fußzeile: Stand / Lädt
+        {
+            string left;
+            if (_app.Refreshing || _app.WeekLoading) left = "Aktualisiere …";
+            else if (_app.LastOk is DateTime lo) left = "Aktualisiert " + lo.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            else left = "";
+            if (_app.WeekFromCache && week != null && !_app.WeekLoading && week.FetchedAt > 0)
+                left += (left.Length > 0 ? " · " : "") + "Woche Stand " + Format.Hm(DateTimeOffset.FromUnixTimeMilliseconds(week.FetchedAt));
+            Txt(left, _fSmall, R(Pad, y, W - 2 * Pad, 16), th.Faint, TfLeft);
+        }
+        y += 16 + 10;
+        return y;
+    }
+}

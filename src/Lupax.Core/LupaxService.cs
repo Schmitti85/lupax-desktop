@@ -1,0 +1,204 @@
+namespace Lupax.Core;
+
+/// <summary>
+/// Verbindet API, Cache und Einstellungen für die Desktop-App (entspricht main()/loadState()/loadWeek() im Widget).
+/// Alle Aufrufe laufen nacheinander (kein paralleles Neu-Anmelden).
+/// </summary>
+public class LupaxService
+{
+    public AppStore Store { get; }
+    public string ApiBase { get; }
+    readonly HttpClient _http;
+    readonly SemaphoreSlim _gate = new(1, 1);
+    LupaxApi? _api;
+
+    public LupaxService(AppStore store, string? apiBaseOverride = null, HttpClient? http = null)
+    {
+        Store = store;
+        ApiBase = !string.IsNullOrWhiteSpace(apiBaseOverride) ? apiBaseOverride!
+            : !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LUPAX_API_BASE")) ? Environment.GetEnvironmentVariable("LUPAX_API_BASE")!
+            : !string.IsNullOrWhiteSpace(store.Settings.ApiBase) ? store.Settings.ApiBase!
+            : LupaxApi.DefaultBase;
+        _http = http ?? LupaxApi.CreateHttpClient();
+        var c = store.LoadCredentials();
+        if (c != null) _api = MakeApi(c);
+    }
+
+    LupaxApi MakeApi(Credentials c)
+    {
+        var a = new LupaxApi(c, ApiBase, _http);
+        a.CredentialsChanged += () => Store.SaveCredentials(a.Creds);
+        return a;
+    }
+
+    public bool HasCredentials => _api != null;
+    public string Email => Store.Settings.Email;
+    public string OrgId => _api?.Creds.OrgId ?? Store.Settings.OrgId;
+
+    async Task<T> Locked<T>(Func<Task<T>> f)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try { return await f().ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Zugangsdaten prüfen (Anmeldung) und bei Erfolg verschlüsselt speichern. Liefert null oder eine Fehlermeldung.</summary>
+    public Task<string?> SetCredentials(string email, string password) => Locked<string?>(async () =>
+    {
+        var c = new Credentials { Email = email.Trim(), Password = password };
+        var a = new LupaxApi(c, ApiBase, _http);
+        try { await a.Login().ConfigureAwait(false); }
+        catch (LupaxException e)
+        {
+            return e.Status == 401 ? "Anmeldung fehlgeschlagen – E-Mail oder Passwort falsch."
+                : e.Status == 0 ? "Lupax nicht erreichbar – bitte Internetverbindung prüfen."
+                : "Anmeldung fehlgeschlagen (" + e.Message + ").";
+        }
+        var sameUser = string.Equals(Store.Settings.Email, c.Email, StringComparison.OrdinalIgnoreCase);
+        if (sameUser) c.OrgId = Store.Settings.OrgId ?? "";
+        Store.SaveCredentials(c);
+        if (!sameUser) Store.ClearCache();
+        _api = MakeApi(c);
+        return null;
+    });
+
+    /// <summary>Status (und optional Konto) laden; bei Fehlern den gespeicherten Stand liefern (loadState).</summary>
+    public Task<AppState> LoadState(bool withAccount) => Locked(async () =>
+    {
+        var api = _api;
+        if (api == null) return new AppState { NeedsSetup = true };
+        try
+        {
+            var status = await api.FetchStatus().ConfigureAwait(false);
+            string? overtime = Store.Cache.Overtime;
+            if (withAccount)
+            {
+                var acc = await api.GetAccount().ConfigureAwait(false);
+                string? orgId = api.Creds.OrgId;
+                Organization? org = null;
+                if (string.IsNullOrEmpty(orgId)) { try { org = await api.ResolveOrg(acc).ConfigureAwait(false); orgId = org.Id; } catch (LupaxException) { } }
+                overtime = LupaxApi.OvertimeText(acc, string.IsNullOrEmpty(orgId) ? null : orgId, org?.Company);
+                Store.Cache.Overtime = overtime;
+            }
+            Store.Cache.Status = status;
+            Store.Cache.SavedAt = Js.NowMs;
+            Store.SaveCache();
+            return new AppState { Status = status, Overtime = overtime, SavedAt = Store.Cache.SavedAt };
+        }
+        catch (LupaxException e)
+        {
+            var c = Store.Cache;
+            if (e.Status == 401 || e.Status == 403) return new AppState { Status = c.Status, Overtime = c.Overtime, Error = "Anmeldung fehlgeschlagen", AuthFailed = true };
+            if (e.Message == "Keine Organisation gefunden") return new AppState { Status = c.Status, Overtime = c.Overtime, Error = e.Message };
+            return new AppState { Status = c.Status, Overtime = c.Overtime, Offline = true, SavedAt = c.SavedAt };
+        }
+    });
+
+    /// <summary>Kommen bzw. Gehen.</summary>
+    public Task<ToggleResult> Toggle() => Locked(async () =>
+    {
+        var api = _api;
+        if (api == null) return new ToggleResult { Ok = false, Message = "Bitte zuerst anmelden." };
+        var r = await api.Toggle().ConfigureAwait(false);
+        if (r.Status != null)
+        {
+            Store.Cache.Status = r.Status;
+            Store.Cache.SavedAt = Js.NowMs;
+        }
+        if (r.Ok)
+        {
+            // Aktuelle Woche hat sich geändert: beim nächsten Laden neu holen.
+            Store.Cache.Weeks.Remove(Format.Ymd(Format.WeekMondayFor(0)));
+        }
+        Store.SaveCache();
+        return r;
+    });
+
+    /// <summary>Kommen mit Startzeit (vergessen einzustempeln).</summary>
+    public Task<ToggleResult> ClockInAt(DateTimeOffset start) => Locked(async () =>
+    {
+        var api = _api;
+        if (api == null) return new ToggleResult { Ok = false, Message = "Bitte zuerst anmelden." };
+        var r = await api.ClockInAt(start).ConfigureAwait(false);
+        if (r.Status != null) { Store.Cache.Status = r.Status; Store.Cache.SavedAt = Js.NowMs; }
+        if (r.Ok) Store.Cache.Weeks.Remove(Format.Ymd(Format.WeekMondayFor(0)));
+        Store.SaveCache();
+        return r;
+    });
+
+    /// <summary>Pause starten bzw. beenden.</summary>
+    public Task<ToggleResult> ToggleBreak() => Locked(async () =>
+    {
+        var api = _api;
+        if (api == null) return new ToggleResult { Ok = false, Message = "Bitte zuerst anmelden." };
+        var r = await api.ToggleBreak().ConfigureAwait(false);
+        if (r.Status != null)
+        {
+            Store.Cache.Status = r.Status;
+            Store.Cache.SavedAt = Js.NowMs;
+        }
+        if (r.Ok) Store.Cache.Weeks.Remove(Format.Ymd(Format.WeekMondayFor(0)));
+        Store.SaveCache();
+        return r;
+    });
+
+    /// <summary>Gespeicherte Woche zum Abstand (oder null).</summary>
+    public WeekData? CachedWeek(int offset)
+    {
+        var key = Format.Ymd(Format.WeekMondayFor(Format.ClampOffset(offset)));
+        return Store.Cache.Weeks.TryGetValue(key, out var w) && w.Key == key ? w : null;
+    }
+
+    /// <summary>Nachbarwochen zum Vorabladen: die Woche davor (bis -52) und, falls nicht aktuell, die Woche danach.</summary>
+    public static List<int> NeighborOffsets(int offset)
+    {
+        var o = new List<int>();
+        if (offset - 1 >= -Format.MaxBackWeeks) o.Add(offset - 1);
+        if (offset < 0) o.Add(offset + 1);
+        return o;
+    }
+
+    /// <summary>
+    /// Woche laden (mit Nachbarwochen in einer Anfrage) und speichern. Bei Fehler: gespeicherte Woche oder null.
+    /// </summary>
+    public Task<(WeekData? Week, bool FromCache)> LoadWeek(int offset) => Locked<(WeekData?, bool)>(async () =>
+    {
+        offset = Format.ClampOffset(offset);
+        var api = _api;
+        if (api != null)
+        {
+            try
+            {
+                var orgId = api.Creds.OrgId;
+                if (string.IsNullOrEmpty(orgId)) { try { orgId = (await api.ResolveOrg(null).ConfigureAwait(false)).Id; } catch (LupaxException e) when (e.Status != 401) { } }
+                var offs = new List<int> { offset };
+                offs.AddRange(NeighborOffsets(offset));
+                Dictionary<int, WeekData> got;
+                try { got = await api.FetchWeeks(orgId, offs).ConfigureAwait(false); }
+                catch (LupaxException e) when (e.Status != 401 && e.Status != 0) { got = new() { [offset] = await api.FetchWeek(orgId, offset).ConfigureAwait(false) }; }
+                foreach (var w in got.Values) Store.Cache.Weeks[w.Key] = w;
+                Store.SaveCache();
+                return (got[offset], false);
+            }
+            catch (LupaxException) { }
+        }
+        return (CachedWeek(offset), true);
+    });
+
+    public Task<List<Organization>> GetOrganizations() => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        return await _api.GetOrganizations().ConfigureAwait(false);
+    });
+
+    public void SetOrganization(string orgId)
+    {
+        if (_api == null) return;
+        if (_api.Creds.OrgId == orgId) return;
+        _api.Creds.OrgId = orgId;
+        Store.SaveCredentials(_api.Creds);
+        Store.Cache.Weeks.Clear();
+        Store.Cache.Overtime = null;
+        Store.SaveCache();
+    }
+}
