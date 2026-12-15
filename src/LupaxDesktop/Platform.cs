@@ -56,20 +56,50 @@ static class Native
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetColorizationColor(out uint pcrColorization, out bool pfOpaqueBlend);
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins pMarInset);
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool SystemParametersInfo(int uiAction, int uiParam, ref int pvParam, int fWinIni);
+    [DllImport("user32.dll")]
+    static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
 
     public const int WM_NCLBUTTONDOWN = 0xA1;
     public const int HTCAPTION = 2;
     const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     const int DWMWA_BORDER_COLOR = 34;
+    const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     const int DWMWCP_ROUND = 2;
+    const int DWMSBT_NONE = 1;
+    const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic (Win11 22H2+)
     const int SPI_GETCLIENTAREAANIMATION = 0x1042;
+    const int WCA_ACCENT_POLICY = 19;
+    const int ACCENT_DISABLED = 0;
+    const int ACCENT_ENABLE_BLURBEHIND = 3;
+    const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Margins { public int Left, Right, Top, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct AccentPolicy
+    {
+        public int AccentState;
+        public int AccentFlags;
+        public int GradientColor; // ABGR
+        public int AnimationId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WindowCompositionAttributeData
+    {
+        public int Attribute;
+        public IntPtr Data;
+        public int SizeOfData;
+    }
 
     /// <summary>Dunkle Titelleiste (Windows 10 20H1+ / 11), sonst ohne Wirkung.</summary>
     public static void SetDarkTitleBar(IntPtr hwnd, bool dark)
@@ -137,6 +167,130 @@ static class Native
         catch { }
         return true;
     }
+
+    /// <summary>Windows-Einstellung „Transparenzeffekte“ (Personalisierung).</summary>
+    public static bool SystemTransparencyEnabled()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (k?.GetValue("EnableTransparency") is int v) return v != 0;
+        }
+        catch { }
+        return true;
+    }
+
+    /// <summary>
+    /// Acrylic-Blur hinter dem Fenster (Win10/11). Tint = ABGR über GradientColor.
+    /// Rückgabe false, wenn API/Transparenz nicht verfügbar.
+    /// </summary>
+    public static bool TryEnableAcrylic(IntPtr hwnd, Color tint, byte alpha)
+    {
+        if (!SystemTransparencyEnabled()) return false;
+        // 1) Win11 Acrylic backdrop (optional)
+        try
+        {
+            int acrylic = DWMSBT_TRANSIENTWINDOW;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref acrylic, sizeof(int));
+        }
+        catch { }
+
+        // 2) Frame in Client ziehen (Schwarz = Glasfläche)
+        try
+        {
+            var m = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            _ = DwmExtendFrameIntoClientArea(hwnd, ref m);
+        }
+        catch { }
+
+        // 3) SetWindowCompositionAttribute – sichtbar auf Win10 und Win11
+        try
+        {
+            int abgr = (alpha << 24) | (tint.B << 16) | (tint.G << 8) | tint.R;
+            var policy = new AccentPolicy
+            {
+                AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
+                AccentFlags = 2, // draw all borders
+                GradientColor = abgr,
+            };
+            int size = Marshal.SizeOf<AccentPolicy>();
+            IntPtr p = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(policy, p, false);
+                var data = new WindowCompositionAttributeData
+                {
+                    Attribute = WCA_ACCENT_POLICY,
+                    Data = p,
+                    SizeOfData = size,
+                };
+                if (SetWindowCompositionAttribute(hwnd, ref data) == 0)
+                {
+                    // Fallback: älteres Blur ohne Acrylic-Tint
+                    policy.AccentState = ACCENT_ENABLE_BLURBEHIND;
+                    Marshal.StructureToPtr(policy, p, false);
+                    data.Data = p;
+                    return SetWindowCompositionAttribute(hwnd, ref data) != 0;
+                }
+                return true;
+            }
+            finally { Marshal.FreeHGlobal(p); }
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Acrylic/Blur und Frame-Erweiterung zurücksetzen.</summary>
+    public static void DisableAcrylic(IntPtr hwnd)
+    {
+        try
+        {
+            int none = DWMSBT_NONE;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref none, sizeof(int));
+        }
+        catch { }
+        try
+        {
+            var m = new Margins { Left = 0, Right = 0, Top = 0, Bottom = 0 };
+            _ = DwmExtendFrameIntoClientArea(hwnd, ref m);
+        }
+        catch { }
+        try
+        {
+            var policy = new AccentPolicy { AccentState = ACCENT_DISABLED };
+            int size = Marshal.SizeOf<AccentPolicy>();
+            IntPtr p = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(policy, p, false);
+                var data = new WindowCompositionAttributeData
+                {
+                    Attribute = WCA_ACCENT_POLICY,
+                    Data = p,
+                    SizeOfData = size,
+                };
+                _ = SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally { Marshal.FreeHGlobal(p); }
+        }
+        catch { }
+    }
+
+    /// <summary>Ob Acrylic-API grundsätzlich aufrufbar wirkt (ohne Fenster zu ändern).</summary>
+    public static bool AcrylicApiAvailable()
+    {
+        if (!SystemTransparencyEnabled()) return false;
+        try
+        {
+            // user32 export exists on Win10+
+            return GetProcAddress(GetModuleHandle("user32.dll"), "SetWindowCompositionAttribute") != IntPtr.Zero;
+        }
+        catch { return false; }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetModuleHandle(string lpModuleName);
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+    static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 }
 
 /// <summary>Segoe Fluent Icons (Win11), Fallback Segoe MDL2 Assets (Win10).</summary>
@@ -185,6 +339,7 @@ static class FluentIcons
     public const string Pause = "\uE769";
     public const string Stop = "\uE71A";
     public const string Color = "\uE790";      // Farbpalette / Akzent
+    public const string Glass = "\uEA86";      // Fog / Glas
 }
 
 /// <summary>Farben wie im iOS-Widget, hell/dunkel nach Windows-Einstellung „App-Modus“, plus Windows-Akzent.</summary>

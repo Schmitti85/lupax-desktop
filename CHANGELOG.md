@@ -2,6 +2,11 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.5.0
+- Glas-Design: sichtbarer Acrylic-Blur für das Mini-Fenster (nicht Mica), Intensität 0–100 % (0 = deckend wie bisher).
+- Steuerung per Kopf-Icon (Flyout mit Ein/Aus und Slider), Tray „Glas-Design …“ und im Akzentfarben-Bereich (Popup und Untermenü); alle Stellen teilen sich `GlassIntensity` und aktualisieren live.
+- Fallback ohne Transparenzeffekte/API: Fenster bleibt deckend, Hinweis im Flyout.
+
 ## 1.4.0
 - Akzentfarbe wählbar (Kopf-Icon und Tray-Menü): Presets, Windows-Akzent oder eigene Farbe; sofort überall wirksam, in settings.json gespeichert.
 

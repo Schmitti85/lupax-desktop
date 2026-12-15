@@ -13,8 +13,17 @@ sealed class AccentPickerPopup : Form
     readonly Action<string?> _apply;
     readonly Func<List<string>> _getCustoms;
     readonly Action<List<string>> _saveCustoms;
+    readonly GlassIntensityPanel? _glass;
 
-    public AccentPickerPopup(Theme theme, string? currentHex, Action<string?> apply, Func<List<string>> getCustoms, Action<List<string>> saveCustoms)
+    public AccentPickerPopup(
+        Theme theme,
+        string? currentHex,
+        Action<string?> apply,
+        Func<List<string>> getCustoms,
+        Action<List<string>> saveCustoms,
+        int glassIntensity = 0,
+        Action<int>? applyGlass = null,
+        bool glassAvailable = true)
     {
         _th = theme;
         _currentHex = AccentColors.Normalize(currentHex);
@@ -41,7 +50,7 @@ sealed class AccentPickerPopup : Form
         int gridW = cols * sw + (cols - 1) * gap;
         int gridH = rows * sw + (rows - 1) * gap;
         int btnH = S(28);
-        int w = pad * 2 + Math.Max(gridW, S(200));
+        int w = pad * 2 + Math.Max(gridW, S(220));
         int y = pad;
 
         var title = new Label
@@ -88,7 +97,38 @@ sealed class AccentPickerPopup : Form
         var customBtn = MakeRowButton("Eigene Farbe …", false, pad, y, w - 2 * pad, btnH);
         customBtn.Click += (_, _) => PickCustom();
         Controls.Add(customBtn);
-        y += btnH + pad;
+        y += btnH + S(10);
+
+        // Glas-Design unter den Farben (dieselbe GlassIntensity-Einstellung)
+        if (applyGlass != null)
+        {
+            Controls.Add(new Panel
+            {
+                Location = new Point(pad, y),
+                Size = new Size(w - 2 * pad, 1),
+                BackColor = theme.Line,
+            });
+            y += S(10);
+            var glassTitle = new Label
+            {
+                Text = "Glas-Design",
+                Font = new Font("Segoe UI Semibold", 9.5f),
+                ForeColor = theme.Text,
+                BackColor = Color.Transparent,
+                AutoSize = true,
+                Location = new Point(pad, y),
+            };
+            Controls.Add(glassTitle);
+            y += glassTitle.PreferredHeight + S(4);
+            _glass = new GlassIntensityPanel(theme, glassIntensity, applyGlass, glassAvailable)
+            {
+                Location = new Point(pad, y),
+                Width = w - 2 * pad,
+            };
+            Controls.Add(_glass);
+            y += _glass.Height + pad;
+        }
+        else y += pad;
 
         ClientSize = new Size(w, y);
         Deactivate += (_, _) => { if (DialogResult == DialogResult.None) { DialogResult = DialogResult.Cancel; Close(); } };
@@ -101,6 +141,8 @@ sealed class AccentPickerPopup : Form
             e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
         };
     }
+
+    public void SyncGlass(int intensity) => _glass?.SyncFrom(intensity);
 
     Button MakeRowButton(string text, bool selected, int x, int y, int w, int h)
     {
