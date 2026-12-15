@@ -43,8 +43,18 @@ jobs:
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Tag muss vX.Y.Z sein, ist: ${{ github.ref_name }}" }
           "version=$v" >> $env:GITHUB_OUTPUT
 
+      # Windows-Runner ist UTC und oft OEM-Codepage; App/Tests erwarten Europe/Berlin und UTF-8
+      # (ToLocalTime, Widget-Referenz über node stdout). Ohne das scheitern Encoding- und Datums-Vergleiche.
       - name: Tests
-        run: dotnet test tests/Lupax.Core.Tests -c Release
+        shell: pwsh
+        run: |
+          Set-TimeZone -Id "W. Europe Standard Time"
+          chcp 65001 | Out-Null
+          [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $OutputEncoding = [System.Text.Encoding]::UTF8
+          $env:TZ = "Europe/Berlin"
+          dotnet test tests/Lupax.Core.Tests -c Release
 
       - name: EXE veröffentlichen
         run: >
