@@ -1,3 +1,5 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -53,40 +55,154 @@ static class Autostart
 static class Native
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmGetColorizationColor(out uint pcrColorization, out bool pfOpaqueBlend);
     [DllImport("user32.dll")] public static extern bool ReleaseCapture();
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SystemParametersInfo(int uiAction, int uiParam, ref int pvParam, int fWinIni);
 
     public const int WM_NCLBUTTONDOWN = 0xA1;
     public const int HTCAPTION = 2;
+    const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+    const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    const int DWMWA_BORDER_COLOR = 34;
+    const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    const int DWMWCP_ROUND = 2;
+    const int DWMSBT_MAINWINDOW = 2; // Mica
+    const int SPI_GETCLIENTAREAANIMATION = 0x1042;
 
     /// <summary>Dunkle Titelleiste (Windows 10 20H1+ / 11), sonst ohne Wirkung.</summary>
     public static void SetDarkTitleBar(IntPtr hwnd, bool dark)
     {
-        try { int v = dark ? 1 : 0; _ = DwmSetWindowAttribute(hwnd, 20, ref v, sizeof(int)); }
+        try { int v = dark ? 1 : 0; _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref v, sizeof(int)); }
         catch { }
+    }
+
+    /// <summary>
+    /// Windows 11: Mica/Backdrop, abgerundete Ecken, Rahmen. Unter Windows 10 bzw. ohne Support ohne Wirkung (Fallback: Theme-Hintergrund).
+    /// </summary>
+    public static bool ApplyWindowChrome(IntPtr hwnd, bool dark, Color border)
+    {
+        bool mica = false;
+        try
+        {
+            int darkMode = dark ? 1 : 0;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+
+            int round = DWMWCP_ROUND;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+
+            int c = border.R | (border.G << 8) | (border.B << 16);
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref c, sizeof(int));
+
+            int backdrop = DWMSBT_MAINWINDOW;
+            mica = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int)) == 0;
+        }
+        catch { mica = false; }
+        return mica;
     }
 
     /// <summary>Windows 11: abgerundete Ecken und Rahmenfarbe. Unter Windows 10 ohne Wirkung.</summary>
-    public static void RoundCorners(IntPtr hwnd, Color border)
+    public static void RoundCorners(IntPtr hwnd, Color border) => ApplyWindowChrome(hwnd, Theme.SystemUsesDark(), border);
+
+    /// <summary>Windows-Akzentfarbe (DWM Colorization bzw. Registry AccentColor).</summary>
+    public static Color GetAccentColor()
     {
         try
         {
-            int round = 2; // DWMWCP_ROUND
-            _ = DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
-            int c = border.R | (border.G << 8) | (border.B << 16); // COLORREF
-            _ = DwmSetWindowAttribute(hwnd, 34, ref c, sizeof(int));
+            if (DwmGetColorizationColor(out uint c, out _) == 0)
+            {
+                // 0xAARRGGBB
+                int r = (int)((c >> 16) & 0xFF);
+                int g = (int)((c >> 8) & 0xFF);
+                int b = (int)(c & 0xFF);
+                if (r + g + b > 40) return Color.FromArgb(r, g, b);
+            }
         }
         catch { }
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (k?.GetValue("AccentColor") is int v)
+            {
+                // COLORREF BGR
+                int r = v & 0xFF, g = (v >> 8) & 0xFF, b = (v >> 16) & 0xFF;
+                if (r + g + b > 40) return Color.FromArgb(r, g, b);
+            }
+        }
+        catch { }
+        return ColorTranslator.FromHtml("#0f766e");
+    }
+
+    /// <summary>Systemeinstellung „Animationseffekte“ (SPI_GETCLIENTAREAANIMATION).</summary>
+    public static bool ClientAreaAnimationEnabled()
+    {
+        try
+        {
+            int enabled = 1;
+            if (SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, ref enabled, 0))
+                return enabled != 0;
+        }
+        catch { }
+        return true;
     }
 }
 
-/// <summary>Farben wie im iOS-Widget, hell/dunkel nach Windows-Einstellung „App-Modus“.</summary>
+/// <summary>Segoe Fluent Icons (Win11), Fallback Segoe MDL2 Assets (Win10).</summary>
+static class FluentIcons
+{
+    static string? _family;
+
+    public static string FontFamily
+    {
+        get
+        {
+            if (_family != null) return _family;
+            foreach (var name in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+            {
+                try
+                {
+                    foreach (var f in System.Drawing.FontFamily.Families)
+                    {
+                        if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _family = name;
+                            return _family;
+                        }
+                    }
+                }
+                catch { }
+            }
+            _family = "Segoe MDL2 Assets";
+            return _family;
+        }
+    }
+
+    // Gleiche Codepoints in Fluent und MDL2
+    public const string ChevronLeft = "\uE76B";
+    public const string ChevronRight = "\uE76C";
+    public const string ChevronUp = "\uE70E";
+    public const string ChevronDown = "\uE70D";
+    public const string ChromeClose = "\uE711";
+    public const string Pin = "\uE840";
+    public const string PinUnpin = "\uE718";
+    public const string Brightness = "\uE706"; // Sonne
+    public const string QuietHours = "\uE708"; // Mond
+    public const string SoftAP = "\uE7F4";     // Bildschirm / System
+    public const string Clock = "\uE823";
+    public const string Play = "\uE768";
+    public const string Pause = "\uE769";
+    public const string Stop = "\uE71A";
+}
+
+/// <summary>Farben wie im iOS-Widget, hell/dunkel nach Windows-Einstellung „App-Modus“, plus Windows-Akzent.</summary>
 sealed class Theme
 {
     public bool Dark { get; private init; }
     public Color Bg, Text, Muted, Faint, In, Out, Warn, Break, Line, TodayBg, Go, Stop, BtnText, Hover;
+    public Color Accent, AccentHover, AccentPressed, Overtime, ProgressTrack, HeaderBg, TodayStripe;
 
     static Color H(string hex) => ColorTranslator.FromHtml(hex);
 
@@ -102,32 +218,70 @@ sealed class Theme
 
     public static Theme Current() => SystemUsesDark() ? DarkTheme : LightTheme;
 
-    /// <summary>Theme zur gewählten Darstellung ("system", "light", "dark").</summary>
-    public static Theme For(string? mode) => mode switch
+    /// <summary>Theme zur gewählten Darstellung ("system", "light", "dark") inkl. aktueller Akzentfarbe.</summary>
+    public static Theme For(string? mode)
     {
-        ThemeModes.Light => LightTheme,
-        ThemeModes.Dark => DarkTheme,
-        _ => Current(),
-    };
+        var baseTh = mode switch
+        {
+            ThemeModes.Light => LightTheme,
+            ThemeModes.Dark => DarkTheme,
+            _ => Current(),
+        };
+        return baseTh.WithAccent(Native.GetAccentColor());
+    }
+
+    public Theme WithAccent(Color accent)
+    {
+        var a = accent;
+        // Lesbarkeit: sehr helle/dunkle Akzente etwas anheben
+        if (Dark && PerceivedLuminance(a) < 0.35f) a = ControlPaint.Light(a, 0.35f);
+        if (!Dark && PerceivedLuminance(a) > 0.75f) a = ControlPaint.Dark(a, 0.15f);
+        return new Theme
+        {
+            Dark = Dark,
+            Bg = Bg, Text = Text, Muted = Muted, Faint = Faint, In = In, Out = Out, Warn = Warn, Break = Break,
+            Line = Line, TodayBg = Blend(a, Bg, Dark ? 0.82f : 0.88f), Go = Go, Stop = Stop, BtnText = BtnText,
+            Hover = Blend(a, Bg, Dark ? 0.78f : 0.90f),
+            Accent = a,
+            AccentHover = ControlPaint.Light(a, 0.12f),
+            AccentPressed = ControlPaint.Dark(a, 0.08f),
+            Overtime = Dark ? H("#2dd4bf") : H("#0d9488"),
+            ProgressTrack = Dark ? H("#334155") : H("#e2e8f0"),
+            HeaderBg = HeaderBg,
+            TodayStripe = a,
+        };
+    }
+
+    static float PerceivedLuminance(Color c) => (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f;
+
+    public static Color Blend(Color a, Color b, float t) => Color.FromArgb(
+        (int)(a.R + (b.R - a.R) * t),
+        (int)(a.G + (b.G - a.G) * t),
+        (int)(a.B + (b.B - a.B) * t));
 
     /// <summary>Farben für Eingabefelder und Schaltflächen in Dialogen.</summary>
     public Color InputBg => Dark ? ColorTranslator.FromHtml("#1e293b") : SystemColors.Window;
     public Color ErrorText => Dark ? ColorTranslator.FromHtml("#f87171") : Color.FromArgb(185, 28, 28);
 
+    // Mica-ähnliche Tönung (WinForms malt opak; DWM-Mica liegt darunter / als Chrome)
     public static readonly Theme LightTheme = new()
     {
         Dark = false,
-        Bg = H("#ffffff"), Text = H("#0f172a"), Muted = H("#64748b"), Faint = H("#94a3b8"),
+        Bg = H("#f3f5f8"), Text = H("#0f172a"), Muted = H("#64748b"), Faint = H("#94a3b8"),
         In = H("#0f766e"), Out = H("#64748b"), Warn = H("#b45309"), Break = H("#a16207"),
-        Line = H("#e2e8f0"), TodayBg = H("#ccfbf1"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#f1f5f9"),
+        Line = H("#e2e8f0"), TodayBg = H("#ccfbf1"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#e8eef5"),
+        Accent = H("#0f766e"), AccentHover = H("#0d9488"), AccentPressed = H("#0f766e"),
+        Overtime = H("#0d9488"), ProgressTrack = H("#e2e8f0"), HeaderBg = H("#eef1f5"), TodayStripe = H("#0f766e"),
     };
 
     public static readonly Theme DarkTheme = new()
     {
         Dark = true,
-        Bg = H("#0f172a"), Text = H("#f1f5f9"), Muted = H("#94a3b8"), Faint = H("#64748b"),
+        Bg = H("#1a2332"), Text = H("#f1f5f9"), Muted = H("#94a3b8"), Faint = H("#64748b"),
         In = H("#2dd4bf"), Out = H("#94a3b8"), Warn = H("#fbbf24"), Break = H("#facc15"),
-        Line = H("#334155"), TodayBg = H("#134e4a"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#1e293b"),
+        Line = H("#334155"), TodayBg = H("#134e4a"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#243044"),
+        Accent = H("#2dd4bf"), AccentHover = H("#5eead4"), AccentPressed = H("#14b8a6"),
+        Overtime = H("#2dd4bf"), ProgressTrack = H("#334155"), HeaderBg = H("#141c28"), TodayStripe = H("#2dd4bf"),
     };
 }
 
@@ -266,26 +420,32 @@ sealed class MenuRenderer : ToolStripProfessionalRenderer
     }
 }
 
-/// <summary>Tray-Symbole zur Laufzeit gezeichnet: grün = eingestempelt, orange = Pause, grau = nicht eingestempelt / offline.</summary>
+/// <summary>
+/// Tray-Symbole: Statusfarbe + optionaler Fortschrittsring. Pro DPI gezeichnet; HICON per DestroyIcon freigeben.
+/// </summary>
 static class TrayIcons
 {
-    public static Icon Make(Color fill, bool hollow)
+    public static Icon Make(Color fill, bool hollow, double progress01 = -1, Color? ringColor = null, bool overTarget = false)
     {
         int n = Math.Max(16, SystemInformation.SmallIconSize.Width);
-        if (n < 32) n = 32; // Windows skaliert sauber herunter
+        // Mehrere gängige Tray-Größen scharf: mindestens 32, an DPI koppeln
+        int dpi = 96;
+        try { dpi = (int)Math.Round(96f * (n / 16f)); } catch { }
+        if (n < 32) n = 32;
         using var bmp = new Bitmap(n, n, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.Clear(Color.Transparent);
-            float pad = n * 0.04f;
+            float pad = n * 0.10f;
             var r = new RectangleF(pad, pad, n - 2 * pad, n - 2 * pad);
             Color textColor = Color.White;
             if (hollow)
             {
-                using var pen = new Pen(fill, n * 0.11f);
-                var ri = RectangleF.Inflate(r, -n * 0.055f, -n * 0.055f);
+                using var pen = new Pen(fill, Math.Max(1.5f, n * 0.10f));
+                var ri = RectangleF.Inflate(r, -n * 0.04f, -n * 0.04f);
                 g.DrawEllipse(pen, ri);
                 textColor = fill;
             }
@@ -294,7 +454,20 @@ static class TrayIcons
                 using var b = new SolidBrush(fill);
                 g.FillEllipse(b, r);
             }
-            using var f = new Font("Segoe UI", n * 0.56f, FontStyle.Bold, GraphicsUnit.Pixel);
+
+            if (progress01 >= 0)
+            {
+                float p = (float)Math.Clamp(progress01, 0, 1);
+                Color ring = ringColor ?? (overTarget ? ColorTranslator.FromHtml("#2dd4bf") : ColorTranslator.FromHtml("#38bdf8"));
+                float thick = Math.Max(1.8f, n * 0.11f);
+                using var track = new Pen(Color.FromArgb(70, Color.White), thick) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                using var prog = new Pen(ring, thick) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                var rr = RectangleF.Inflate(r, n * 0.02f, n * 0.02f);
+                g.DrawArc(track, rr, -90, 360);
+                if (p > 0.001f) g.DrawArc(prog, rr, -90, p * 360f);
+            }
+
+            using var f = new Font("Segoe UI", n * 0.48f, FontStyle.Bold, GraphicsUnit.Pixel);
             using var tb = new SolidBrush(textColor);
             using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             g.DrawString("L", f, tb, new RectangleF(0, n * 0.02f, n, n), sf);

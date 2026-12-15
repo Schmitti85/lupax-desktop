@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.2.6**
+**Version 1.3.0**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -15,7 +15,8 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - **Orange:** Pause.
   - **Grau:** nicht eingestempelt.
   - **Grauer Ring:** Lupax nicht erreichbar oder nicht angemeldet.
-  - Beim Darüberfahren zeigt der Tooltip den Stand, z. B. „Lupax · Eingestempelt seit 08:05 · 3:12 h“.
+  - Optionaler Fortschrittsring um das Symbol (Tages-Soll); wird höchstens einmal pro Minute neu gezeichnet.
+  - Beim Darüberfahren zeigt der Tooltip den Stand, z. B. „Lupax · Eingestempelt seit 08:05 · 3:12 h · 3:12 h von 8:00 h“.
 - **Linksklick** auf das Symbol öffnet oder schließt das Mini-Fenster.
 - **Rechtsklick** öffnet das Menü:
   - Kommen/Gehen
@@ -30,11 +31,13 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Zugangsdaten ändern
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.2.6“
+  - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
+  - Versionsanzeige, z. B. „Lupax Desktop v1.3.0“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
   - Große, sekündlich laufende Arbeitszeit (h:mm:ss, ohne Pausen). Während einer Pause bleibt sie stehen und wird gelb.
+  - Schlanker Tagesfortschritt darunter (Soll aus API oder Einstellung); Tooltip „x:xx h von y:yy h“, ab 100 % Überstundenfarbe.
   - Großer Button **Kommen** (grün, volle Breite). Eingestempelt teilt sich die Zeile: **Gehen** (rot, 2/3) und **Pause** (1/3). Während einer Pause heißt der kleine Button **Weiter** (orange) und beendet die Pause. Ein Klick reicht. Während einer Anfrage sind beide Buttons gesperrt.
   - **Vergessen einzustempeln?** Ausgestempelt sitzt rechts neben „Kommen“ ein kleiner Uhr-Button. Gleiches gibt es im Rechtsklick-Menü als „Kommen mit Startzeit …“.
     - Beides öffnet den Dialog „Startzeit wählen“ mit Stunde und Minute. Vorgegeben ist die aktuelle Zeit, auf 5 Minuten abgerundet. Das Datum ist immer heute.
@@ -51,8 +54,9 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
     - Rechts daneben stehen fest ◀ Heute ▶. Mit den Pfeilen blätterst du, „Heute“ springt zur aktuellen Woche zurück. In der aktuellen Woche ist „Heute“ blass.
     - Du kannst bis zu 52 Wochen zurück, aber nicht in die Zukunft.
     - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
-  - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung (▴ = kompakt, ▾ = Woche zeigen) oder über das Tray-Menü. Die Oberkante bleibt stehen.
-  - Oben rechts: Kompakt-Pfeil, Sonne/Mond/Bildschirm = Darstellung, Stecknadel = „Immer im Vordergrund“, × = ausblenden.
+  - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung oder über das Tray-Menü. Die Oberkante bleibt stehen; die Höhe animiert sanft (wenn Windows-Animationseffekte an sind).
+  - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Anheften und Schließen.
+  - Unter Windows 11: abgerundete Ecken, Mica/Backdrop soweit möglich, Windows-Akzentfarbe für Primäraktionen und Fortschritt.
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
   - Ohne gespeicherte Position erscheint das Fenster unten rechts über der Taskleiste.

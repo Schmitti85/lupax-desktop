@@ -2,6 +2,13 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.3.0
+- Windows-11-Look: abgerundete Ecken, Mica/Backdrop wo möglich, Akzentfarbe für Buttons und Fortschritt.
+- Tagesfortschritt unter der Live-Zeit (Soll aus API oder Einstellung „Soll-Arbeitszeit“, Standard 8 h); ab 100 % Überstundenfarbe.
+- Wochenzeilen mit kleinen Balken, heutiger Tag mit Akzentstreifen; leere Wochenenden gedämpft.
+- Kompaktmodus mit sanfter Höhenanimation (Oberkante fest); Hover/Pressed mit Akzent; Fluent-Icons.
+- Tray-Symbol mit Fortschrittsring (max. 1×/min neu, ohne GDI-Lecks).
+
 ## 1.2.6
 - Laufende Buchung in der Wochenansicht als „seit HH:mm“ statt „HH:mm–…“.
 - Nach Gehen erscheint die Endzeit sofort in der Wochenzeile (Cache-Patch, ohne auf den 60‑s-Refresh zu warten).

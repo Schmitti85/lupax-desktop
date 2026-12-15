@@ -81,6 +81,8 @@ public class DayRow
     public string Times { get; set; } = "–";
     public string Brk { get; set; } = "";
     public string Dur { get; set; } = "–";
+    /// <summary>Netto-ms des Tages (inkl. laufender Buchung); für Fortschrittsbalken.</summary>
+    public double NetMs { get; set; }
 }
 
 public class WeekDisplay
@@ -110,6 +112,12 @@ public class AppState
     public bool AuthFailed { get; set; }
     public string? Error { get; set; }
     public long? SavedAt { get; set; }
+    /// <summary>Tages-Soll in Minuten (API oder Einstellung), für Fortschritt.</summary>
+    public int DailyTargetMinutes { get; set; } = DailyProgress.DefaultTargetMinutes;
+    /// <summary>true, wenn das Soll aus der API kommt (nicht aus der Einstellung).</summary>
+    public bool DailyTargetFromApi { get; set; }
+    /// <summary>API-Feldname, falls erkannt (nur Info/Diagnose).</summary>
+    public string? DailyTargetSource { get; set; }
 }
 
 public class ToggleResult

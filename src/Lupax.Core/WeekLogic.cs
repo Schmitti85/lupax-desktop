@@ -174,6 +174,7 @@ public static class WeekLogic
                         brk += e.BreakMs ?? 0;
                     }
                 }
+                row.NetMs = net;
                 row.Times = FormatDayTimes(lst);
                 row.Dur = Format.HmShort(net);
                 row.Brk = "Pause " + Format.HmShort(brk);

@@ -79,20 +79,55 @@ public class LupaxService
                 if (string.IsNullOrEmpty(orgId)) { try { org = await api.ResolveOrg(acc).ConfigureAwait(false); orgId = org.Id; } catch (LupaxException) { } }
                 overtime = LupaxApi.OvertimeText(acc, string.IsNullOrEmpty(orgId) ? null : orgId, org?.Company);
                 Store.Cache.Overtime = overtime;
+                // Tages-Soll aus /v1/account bzw. Rohdaten von /current (falls Felder vorhanden)
+                var fromAcc = DailyProgress.TryExtractTarget(acc);
+                var fromCurrent = DailyProgress.TryExtractTarget(status.Raw);
+                if (fromAcc != null)
+                {
+                    Store.Cache.ApiDailyTargetMinutes = fromAcc.Value.Minutes;
+                    Store.Cache.ApiDailyTargetField = "account." + fromAcc.Value.Field;
+                }
+                else if (fromCurrent != null)
+                {
+                    Store.Cache.ApiDailyTargetMinutes = fromCurrent.Value.Minutes;
+                    Store.Cache.ApiDailyTargetField = "work-schedule/current." + fromCurrent.Value.Field;
+                }
             }
             Store.Cache.Status = status;
             Store.Cache.SavedAt = Js.NowMs;
             Store.SaveCache();
-            return new AppState { Status = status, Overtime = overtime, SavedAt = Store.Cache.SavedAt };
+            return BuildState(status, overtime, Store.Cache.SavedAt);
         }
         catch (LupaxException e)
         {
             var c = Store.Cache;
-            if (e.Status == 401 || e.Status == 403) return new AppState { Status = c.Status, Overtime = c.Overtime, Error = "Anmeldung fehlgeschlagen", AuthFailed = true };
-            if (e.Message == "Keine Organisation gefunden") return new AppState { Status = c.Status, Overtime = c.Overtime, Error = e.Message };
-            return new AppState { Status = c.Status, Overtime = c.Overtime, Offline = true, SavedAt = c.SavedAt };
+            if (e.Status == 401 || e.Status == 403) return BuildState(c.Status, c.Overtime, null, error: "Anmeldung fehlgeschlagen", authFailed: true);
+            if (e.Message == "Keine Organisation gefunden") return BuildState(c.Status, c.Overtime, null, error: e.Message);
+            return BuildState(c.Status, c.Overtime, c.SavedAt, offline: true);
         }
     });
+
+    /// <summary>Effektives Tages-Soll (API bevorzugt, sonst Einstellung).</summary>
+    public int EffectiveDailyTargetMinutes() =>
+        DailyProgress.ResolveTargetMinutes(Store.Cache.ApiDailyTargetMinutes, Store.Settings.DailyTargetMinutes);
+
+    AppState BuildState(StampStatus? status, string? overtime, long? savedAt, string? error = null, bool authFailed = false, bool offline = false)
+    {
+        int target = EffectiveDailyTargetMinutes();
+        bool fromApi = Store.Cache.ApiDailyTargetMinutes is int a && a > 0;
+        return new AppState
+        {
+            Status = status,
+            Overtime = overtime,
+            SavedAt = savedAt,
+            Error = error,
+            AuthFailed = authFailed,
+            Offline = offline,
+            DailyTargetMinutes = target,
+            DailyTargetFromApi = fromApi,
+            DailyTargetSource = fromApi ? Store.Cache.ApiDailyTargetField : "DailyTargetMinutes",
+        };
+    }
 
     /// <summary>Kommen bzw. Gehen.</summary>
     public Task<ToggleResult> Toggle() => Locked(async () =>

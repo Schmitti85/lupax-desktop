@@ -22,6 +22,8 @@ public class AppSettings
     public bool AlwaysOnTop { get; set; }
     /// <summary>Kompaktmodus: Wochenansicht ausblenden, Fenster niedriger. Standard aus (fehlendes Feld = false).</summary>
     public bool CompactMode { get; set; }
+    /// <summary>Soll-Arbeitszeit pro Tag in Minuten (Standard 480 = 8 h), falls die API kein Tagesziel liefert.</summary>
+    public int DailyTargetMinutes { get; set; } = DailyProgress.DefaultTargetMinutes;
     /// <summary>Darstellung: "system" (Standard, folgt Windows), "light" oder "dark".</summary>
     public string ThemeMode { get; set; } = "system";
     /// <summary>Einmal täglich beim Start still nach Updates suchen (Popup nur, wenn es eins gibt).</summary>
@@ -45,6 +47,10 @@ public class AppCache
     public string? Overtime { get; set; }
     public long? SavedAt { get; set; }
     public Dictionary<string, WeekData> Weeks { get; set; } = new();
+    /// <summary>Aus der API erkanntes Tages-Soll (Minuten); null = nicht vorhanden.</summary>
+    public int? ApiDailyTargetMinutes { get; set; }
+    /// <summary>Welches API-Feld das Soll lieferte (z. B. summary.daily_hours).</summary>
+    public string? ApiDailyTargetField { get; set; }
 }
 
 /// <summary>Einstellungen, Zugangsdaten (verschlüsselt) und Cache in einem Ordner, z. B. %APPDATA%\Lupax Desktop.</summary>

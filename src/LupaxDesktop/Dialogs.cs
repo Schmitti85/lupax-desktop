@@ -259,8 +259,8 @@ sealed class MessagePopup : Form
         var t = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        // Segoe MDL2 Assets: E946 = Info, E7BA = Warnung
-        var icon = new Label { Text = warn ? "\uE7BA" : "\uE946", Font = new Font("Segoe MDL2 Assets", 20f), AutoSize = true, Margin = new Padding(0, 2, 12, 0) };
+        // Segoe Fluent Icons / MDL2: E946 = Info, E7BA = Warnung
+        var icon = new Label { Text = warn ? "\uE7BA" : "\uE946", Font = new Font(FluentIcons.FontFamily, 20f), AutoSize = true, Margin = new Padding(0, 2, 12, 0) };
         var head = new Label { Text = title, AutoSize = true, Font = new Font("Segoe UI Semibold", 11f), Margin = new Padding(0, 0, 0, 4) };
         var body = new Label { Text = text, AutoSize = true, MaximumSize = new Size(320, 0), UseMnemonic = false, Margin = new Padding(0, 0, 0, 8) };
         var ok = new Button { Text = yesText ?? "OK", AutoSize = true, MinimumSize = new Size(88, 30), DialogResult = yesText != null ? DialogResult.Yes : DialogResult.OK, Margin = new Padding(0) };
@@ -302,5 +302,63 @@ sealed class MessagePopup : Form
         p.X = Math.Max(wa.Left, Math.Min(p.X, wa.Right - Width));
         p.Y = Math.Max(wa.Top, Math.Min(p.Y, wa.Bottom - Height));
         Location = p;
+    }
+}
+
+/// <summary>Eigene Soll-Arbeitszeit in Stunden (z. B. 7,5).</summary>
+sealed class DailyTargetDialog : Form
+{
+    readonly NumericUpDown _hours;
+    public int Minutes { get; private set; }
+
+    public DailyTargetDialog(Theme theme, int currentMinutes)
+    {
+        Text = "Lupax Desktop – Soll-Arbeitszeit";
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = new Font("Segoe UI", 9.75f);
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(16);
+        try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath); } catch { }
+
+        double h = Math.Clamp(currentMinutes / 60.0, 1, 24);
+        var t = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
+        var title = new Label { Text = "Soll-Arbeitszeit", AutoSize = true, Font = new Font("Segoe UI Semibold", 12f), Margin = new Padding(0, 0, 0, 6) };
+        var intro = new Label
+        {
+            Text = "Tagesziel in Stunden (1–24). Wird genutzt, wenn Lupax kein Soll liefert.",
+            AutoSize = true, MaximumSize = new Size(280, 0), Margin = new Padding(0, 0, 0, 10), Tag = "muted",
+        };
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
+        _hours = new NumericUpDown
+        {
+            Minimum = 1, Maximum = 24, DecimalPlaces = 1, Increment = 0.5m,
+            Value = (decimal)Math.Round(h * 2) / 2m,
+            Width = 80, Font = new Font("Segoe UI Semibold", 14f), TextAlign = HorizontalAlignment.Center,
+        };
+        var uhr = new Label { Text = "Stunden pro Tag", AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
+        row.Controls.AddRange(new Control[] { _hours, uhr });
+
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
+        var cancel = new Button { Text = "Abbrechen", AutoSize = true, DialogResult = DialogResult.Cancel, MinimumSize = new Size(90, 30) };
+        var ok = new Button { Text = "Übernehmen", AutoSize = true, DialogResult = DialogResult.OK, MinimumSize = new Size(100, 30) };
+        ok.Click += (_, _) => { Minutes = DailyProgress.ClampTargetMinutes((int)Math.Round((double)_hours.Value * 60)); };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(ok);
+
+        foreach (Control c in new Control[] { title, intro, row, buttons }) t.Controls.Add(c);
+        Controls.Add(t);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        Minutes = DailyProgress.ClampTargetMinutes(currentMinutes);
+        ThemeApply.Dialog(this, theme);
+        Shown += (_, _) => { Activate(); _hours.Focus(); };
     }
 }

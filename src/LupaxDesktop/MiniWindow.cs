@@ -16,7 +16,7 @@ sealed class MiniWindow : Form
     /// <summary>Breite der vier Kopf-Buttons (Kompakt, Theme, Pin, Close) inkl. Abstände.</summary>
     const int HeaderBtnsW = 100;
 
-    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme }
+    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Progress }
 
     readonly TrayApp _app;
     readonly Dictionary<Hit, Rectangle> _hits = new();
@@ -25,6 +25,11 @@ sealed class MiniWindow : Form
     readonly ToolTip _tip = new() { InitialDelay = 400, ReshowDelay = 200, AutoPopDelay = 6000 };
     Font _fClock = null!, _fButtonSmall = null!, _fHeadSmall = null!, _fBrand = null!, _fStatus = null!, _fKonto = null!, _fSmall = null!, _fTime = null!, _fButton = null!, _fHead = null!, _fRow = null!, _fRowBold = null!, _fIcon = null!, _fNav = null!;
     int _fontDpi;
+    System.Windows.Forms.Timer? _heightAnim;
+    int _animFromH, _animToH;
+    long _animStartMs;
+    const int HeightAnimMs = 180;
+    string? _progressTip;
 
     public bool AllowClose { get; set; }
     /// <summary>&gt; 0: ein Dialog/Popup liegt davor – Fenster nicht bei Fokusverlust ausblenden.</summary>
@@ -71,7 +76,7 @@ sealed class MiniWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Native.RoundCorners(Handle, _theme.Line);
+        Native.ApplyWindowChrome(Handle, _theme.Dark, _theme.Line);
     }
 
     void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
@@ -91,7 +96,7 @@ sealed class MiniWindow : Form
         if (IsDisposed) return;
         _theme = Theme.For(_app.ThemeMode);
         BackColor = _theme.Bg;
-        if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Line);
+        if (IsHandleCreated) Native.ApplyWindowChrome(Handle, _theme.Dark, _theme.Line);
         _hover = Hit.None;
         _tip.SetToolTip(this, null);
         Invalidate();
@@ -103,6 +108,7 @@ sealed class MiniWindow : Form
         foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         _fontDpi = DeviceDpi;
         Font F(string name, float px, FontStyle st = FontStyle.Regular) => new(name, px * K, st, GraphicsUnit.Pixel);
+        string icons = FluentIcons.FontFamily;
         _fBrand = F("Segoe UI", 12.5f, FontStyle.Bold);
         _fStatus = F("Segoe UI Semibold", 12f);
         _fKonto = F("Segoe UI Semibold", 20f);
@@ -110,13 +116,13 @@ sealed class MiniWindow : Form
         _fTime = F("Segoe UI Semibold", 34f);
         _fButton = F("Segoe UI Semibold", 17f);
         _fButtonSmall = F("Segoe UI Semibold", 15f);
-        _fClock = F("Segoe MDL2 Assets", 18f);
+        _fClock = F(icons, 18f);
         _fHead = F("Segoe UI Semibold", 12.5f);
         _fHeadSmall = F("Segoe UI Semibold", 11f);
         _fRow = F("Segoe UI", 12.5f);
         _fRowBold = F("Segoe UI Semibold", 12.5f);
-        _fIcon = F("Segoe MDL2 Assets", 11f);
-        _fNav = F("Segoe MDL2 Assets", 11f);
+        _fIcon = F(icons, 11f);
+        _fNav = F(icons, 11f);
     }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -184,11 +190,54 @@ sealed class MiniWindow : Form
     }
 
     /// <summary>Neu zeichnen; bei geänderter Höhe (Kompaktmodus / 7 Tage) Größe anpassen.</summary>
-    public void UpdateView()
+    public void UpdateView(bool animateHeight = false)
     {
         if (IsDisposed) return;
-        // Nur Höhe ändern – Position nicht neu setzen (kein Place/Tray-Reposition).
-        UpdateLayoutSize();
+        EnsureFonts();
+        int targetH = S(Render(null));
+        if (animateHeight && Visible && Native.ClientAreaAnimationEnabled() && Math.Abs(Height - targetH) > 2)
+            StartHeightAnimation(Height, targetH);
+        else
+        {
+            StopHeightAnimation();
+            ApplyLayoutSize(targetH);
+        }
+        Invalidate();
+    }
+
+    void StartHeightAnimation(int fromH, int toH)
+    {
+        _animFromH = fromH;
+        _animToH = toH;
+        _animStartMs = Environment.TickCount64;
+        _heightAnim ??= new System.Windows.Forms.Timer { Interval = 15 };
+        _heightAnim.Tick -= OnHeightAnimTick;
+        _heightAnim.Tick += OnHeightAnimTick;
+        _heightAnim.Start();
+    }
+
+    void StopHeightAnimation()
+    {
+        if (_heightAnim == null) return;
+        _heightAnim.Stop();
+        _heightAnim.Tick -= OnHeightAnimTick;
+    }
+
+    void OnHeightAnimTick(object? sender, EventArgs e)
+    {
+        if (IsDisposed) { StopHeightAnimation(); return; }
+        double t = (Environment.TickCount64 - _animStartMs) / (double)HeightAnimMs;
+        if (t >= 1)
+        {
+            StopHeightAnimation();
+            ApplyLayoutSize(_animToH);
+            Invalidate();
+            return;
+        }
+        // Ease-out cubic
+        double u = 1 - Math.Pow(1 - t, 3);
+        int h = (int)Math.Round(_animFromH + (_animToH - _animFromH) * u);
+        ApplyLayoutSize(h);
         Invalidate();
     }
 
@@ -196,10 +245,11 @@ sealed class MiniWindow : Form
     /// Fensterhöhe an den Inhalt anpassen. Location.X/Y bleiben gleich (Oberkante fest);
     /// nur wenn das Expandieren unter die WorkingArea schieben würde, nach oben klemmen.
     /// </summary>
-    void UpdateLayoutSize()
+    void UpdateLayoutSize() => ApplyLayoutSize(S(Render(null)));
+
+    void ApplyLayoutSize(int h)
     {
         EnsureFonts();
-        int h = S(Render(null));
         var sz = new Size(S(LogicalWidth), h);
         if (Size == sz) return;
         int left = Left, top = Top;
@@ -260,6 +310,8 @@ sealed class MiniWindow : Form
         {
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            StopHeightAnimation();
+            _heightAnim?.Dispose();
             _tip.Dispose();
             foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         }
@@ -316,6 +368,7 @@ sealed class MiniWindow : Form
         Hit.Msg => _msgFull != null ? _msgFull + "\n(klicken für den ganzen Hinweis)" : null,
         Hit.Status => _statusFull,
         Hit.Title => _titleFull,
+        Hit.Progress => _progressTip,
         Hit.StartAt => _app.State.Status?.StampedIn != true ? "Kommen mit Startzeit … (falls du vergessen hast einzustempeln)" : null,
         Hit.Break => _app.State.Status?.StampedIn == true ? (_app.State.Status.OnBreak ? "Pause beenden und weiterarbeiten" : "Pause starten") : null,
         Hit.Prev => "Vorherige Woche (←)",
@@ -323,6 +376,23 @@ sealed class MiniWindow : Form
         Hit.Today => _app.WeekOffset != 0 ? "Zur aktuellen Woche (Pos1)" : null,
         _ => null,
     };
+
+    Color BtnFill(Hit hit, Color baseColor)
+    {
+        if (_app.Busy && hit is Hit.Toggle or Hit.Break or Hit.StartAt) return Color.FromArgb(150, baseColor);
+        if (_down == hit) return Theme.Blend(baseColor, Color.Black, 0.18f);
+        if (_hover == hit) return ControlPaint.Light(baseColor, 0.12f);
+        return baseColor;
+    }
+
+    void FillHot(Graphics g, Rectangle rect, Hit hit, int radius)
+    {
+        if (_hover != hit && _down != hit) return;
+        Color c = _down == hit ? Theme.Blend(_theme.Accent, _theme.Bg, 0.55f) : _theme.Hover;
+        using var hb = new SolidBrush(c);
+        using var hp = RoundRect(rect, radius);
+        g.FillPath(hb, hp);
+    }
 
     protected override void OnMouseLeave(EventArgs e)
     {
@@ -336,7 +406,8 @@ sealed class MiniWindow : Form
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
         _down = HitAt(e.Location);
-        if (_down is Hit.Status or Hit.Title || (_down == Hit.Msg && _msgFull == null)) _down = Hit.None;
+        if (_down is Hit.Status or Hit.Title or Hit.Progress || (_down == Hit.Msg && _msgFull == null)) _down = Hit.None;
+        if (_down != Hit.None) Invalidate();
         if (_down == Hit.None)
         {
             // Fenster an freien Stellen verschieben (Position wird bei „Immer im Vordergrund“ gemerkt).
@@ -352,6 +423,7 @@ sealed class MiniWindow : Form
         var h = HitAt(e.Location);
         var d = _down;
         _down = Hit.None;
+        Invalidate();
         if (h != d || !IsHitEnabled(h)) return;
         switch (h)
         {
@@ -376,6 +448,9 @@ sealed class MiniWindow : Form
         EnsureFonts();
         var g = e.Graphics;
         g.Clear(_theme.Bg);
+        // Dunkler/heller Kopfstreifen (lesbar über Mica-Tönung)
+        using (var hb = new SolidBrush(_theme.HeaderBg))
+            g.FillRectangle(hb, 0, 0, ClientSize.Width, Math.Min(ClientSize.Height, S(36)));
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Render(g);
         // Feiner Rahmen (unter Windows 10 ohne abgerundete Ecken sichtbar)
@@ -449,19 +524,22 @@ sealed class MiniWindow : Form
                 _hits[Hit.Pin] = pin;
                 _hits[Hit.Theme] = themeBtn;
                 _hits[Hit.Compact] = compactBtn;
-                // Segoe MDL2 Assets: E706 = Sonne (Hell), E708 = Mond (Dunkel), E7F4 = Bildschirm (System)
-                string themeGlyph = _app.ThemeMode switch { ThemeModes.Light => "", ThemeModes.Dark => "", _ => "" };
-                // E70E = ChevronUp (Kompakt), E70D = ChevronDown (Woche zeigen)
-                string compactGlyph = _app.CompactMode ? "\uE70D" : "\uE70E";
+                string themeGlyph = _app.ThemeMode switch
+                {
+                    ThemeModes.Light => FluentIcons.Brightness,
+                    ThemeModes.Dark => FluentIcons.QuietHours,
+                    _ => FluentIcons.SoftAP,
+                };
+                string compactGlyph = _app.CompactMode ? FluentIcons.ChevronDown : FluentIcons.ChevronUp;
                 foreach (var (hit, rect, glyph, color) in new[]
                 {
-                    (Hit.Compact, compactBtn, compactGlyph, _app.CompactMode ? th.In : th.Muted),
+                    (Hit.Compact, compactBtn, compactGlyph, _app.CompactMode ? th.Accent : th.Muted),
                     (Hit.Theme, themeBtn, themeGlyph, th.Muted),
-                    (Hit.Pin, pin, _app.AlwaysOnTop ? "\uE840" : "\uE718", _app.AlwaysOnTop ? th.In : th.Muted),
-                    (Hit.Close, close, "\uE711", th.Muted),
+                    (Hit.Pin, pin, _app.AlwaysOnTop ? FluentIcons.Pin : FluentIcons.PinUnpin, _app.AlwaysOnTop ? th.Accent : th.Muted),
+                    (Hit.Close, close, FluentIcons.ChromeClose, th.Muted),
                 })
                 {
-                    if (_hover == hit) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(rect, S(5)); g.FillPath(hb, hp); }
+                    FillHot(g, rect, hit, S(5));
                     Txt(glyph, _fIcon, rect, color, TfCenter);
                 }
             }
@@ -476,6 +554,38 @@ sealed class MiniWindow : Form
             Txt(time, _fTime, R(Pad, y, W - 2 * Pad, 44), c, TfCenter);
         }
         y += 44;
+
+        // ---- Schlanker Tagesfortschritt unter der Live-Zeit
+        {
+            int targetMin = _app.DailyTargetMinutes;
+            var weekForToday = _app.CurrentWeekData();
+            bool showProg = DailyProgress.ShowForToday(weekForToday, st, now);
+            _progressTip = null;
+            if (showProg)
+            {
+                var snap = DailyProgress.Compute(DailyProgress.TodayNetMs(weekForToday, st, now), targetMin);
+                _progressTip = snap.Tooltip;
+                float fill = (float)DailyProgress.DailyBarFill(snap.WorkedMs, targetMin);
+                var track = R(Pad + 24, y + 2, W - 2 * Pad - 48, 6);
+                if (g != null)
+                {
+                    _hits[Hit.Progress] = R(Pad, y, W - 2 * Pad, 12);
+                    using var tb = new SolidBrush(th.ProgressTrack);
+                    using var tp = RoundRect(track, S(3));
+                    g.FillPath(tb, tp);
+                    if (fill > 0.001f)
+                    {
+                        var fr = new Rectangle(track.X, track.Y, Math.Max(S(4), (int)Math.Round(track.Width * fill)), track.Height);
+                        using var fb = new SolidBrush(snap.OverTarget ? th.Overtime : th.Accent);
+                        using var fp = RoundRect(fr, S(3));
+                        g.FillPath(fb, fp);
+                    }
+                }
+                y += 12;
+            }
+            else if (g != null) _hits.Remove(Hit.Progress);
+        }
+
         if (stampedIn && st!.Old)
         {
             Txt("Offene Buchung prüfen", _fSmall, R(Pad, y, W - 2 * Pad, 16), th.Warn, TfCenter);
@@ -502,35 +612,52 @@ sealed class MiniWindow : Form
                 if (clockBtn) _hits[Hit.StartAt] = startAt; else _hits.Remove(Hit.StartAt);
                 if (clockBtn)
                 {
-                    Color cb = th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b");
-                    if (_app.Busy) cb = Color.FromArgb(150, cb);
-                    else if (_hover == Hit.StartAt) cb = ControlPaint.Light(cb, 0.15f);
+                    Color cb = BtnFill(Hit.StartAt, th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b"));
                     using (var b3 = new SolidBrush(cb))
                     using (var p3 = RoundRect(startAt, S(12)))
                         g.FillPath(b3, p3);
-                    // Segoe MDL2 Assets: E823 = Uhr („Zuletzt verwendet“)
-                    Txt("", _fClock, startAt, th.BtnText, TfCenter);
+                    Txt(FluentIcons.Clock, _fClock, startAt, th.BtnText, TfCenter);
                 }
 
-                Color bg = _app.NeedsSetup ? th.In : stampedIn ? th.Stop : th.Go;
-                if (_app.Busy) bg = Color.FromArgb(150, bg);
-                else if (_hover == Hit.Toggle) bg = ControlPaint.Light(bg, 0.15f);
+                Color bgBase = _app.NeedsSetup ? th.Accent : stampedIn ? th.Stop : th.Go;
+                Color bg = BtnFill(Hit.Toggle, bgBase);
                 using (var b = new SolidBrush(bg))
                 using (var p = RoundRect(main, S(12)))
                     g.FillPath(b, p);
-                string label = _app.BusyKind == "toggle" ? "Bitte warten …" : _app.NeedsSetup ? "Anmelden" : stampedIn ? "■  Gehen" : "▶  Kommen";
-                Txt(label, _fButton, main, th.BtnText, TfCenter);
+                if (_app.BusyKind == "toggle")
+                    Txt("Bitte warten …", _fButton, main, th.BtnText, TfCenter);
+                else if (_app.NeedsSetup)
+                    Txt("Anmelden", _fButton, main, th.BtnText, TfCenter);
+                else
+                {
+                    string glyph = stampedIn ? FluentIcons.Stop : FluentIcons.Play;
+                    string label = stampedIn ? "Gehen" : "Kommen";
+                    int iw = S(22);
+                    var iconR = new Rectangle(main.X + main.Width / 2 - S(52), main.Y, iw, main.Height);
+                    var textR = new Rectangle(iconR.Right + S(4), main.Y, S(80), main.Height);
+                    Txt(glyph, _fClock, iconR, th.BtnText, TfCenter);
+                    Txt(label, _fButton, textR, th.BtnText, TfLeft);
+                }
 
                 if (split)
                 {
-                    Color pb = onBreak ? ColorTranslator.FromHtml("#d97706") : (th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b"));
-                    if (_app.Busy) pb = Color.FromArgb(150, pb);
-                    else if (_hover == Hit.Break) pb = ControlPaint.Light(pb, 0.15f);
+                    Color pbBase = onBreak ? ColorTranslator.FromHtml("#d97706") : (th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b"));
+                    Color pb = BtnFill(Hit.Break, pbBase);
                     using (var b2 = new SolidBrush(pb))
                     using (var p2 = RoundRect(brk, S(12)))
                         g.FillPath(b2, p2);
-                    string pl = _app.BusyKind == "break" ? "…" : onBreak ? "▶ Weiter" : "❚❚ Pause";
-                    Txt(pl, _fButtonSmall, brk, th.BtnText, TfCenter);
+                    if (_app.BusyKind == "break")
+                        Txt("…", _fButtonSmall, brk, th.BtnText, TfCenter);
+                    else
+                    {
+                        string g2 = onBreak ? FluentIcons.Play : FluentIcons.Pause;
+                        string pl = onBreak ? "Weiter" : "Pause";
+                        int iw = S(18);
+                        var iconR = new Rectangle(brk.X + S(8), brk.Y, iw, brk.Height);
+                        var textR = new Rectangle(iconR.Right + S(2), brk.Y, brk.Width - iw - S(12), brk.Height);
+                        Txt(g2, _fIcon, iconR, th.BtnText, TfCenter);
+                        Txt(pl, _fButtonSmall, textR, th.BtnText, TfLeft);
+                    }
                 }
             }
         }
@@ -600,12 +727,12 @@ sealed class MiniWindow : Form
             {
                 _hits[Hit.Today] = today;
                 bool tEn = IsHitEnabled(Hit.Today);
-                using var tb = new SolidBrush(_hover == Hit.Today && tEn ? th.Hover : th.Bg);
+                using var tb = new SolidBrush(_hover == Hit.Today && tEn ? th.Hover : (_down == Hit.Today && tEn ? Theme.Blend(th.Accent, th.Bg, 0.7f) : th.Bg));
                 using var tp = RoundRect(today, S(11));
                 g.FillPath(tb, tp);
                 using var pen = new Pen(tEn ? th.Line : Blend(th.Line, th.Bg, 0.5f));
                 g.DrawPath(pen, tp);
-                Txt("Heute", _fSmall, today, tEn ? th.In : Blend(th.Faint, th.Bg, 0.45f), TfCenter);
+                Txt("Heute", _fSmall, today, tEn ? th.Accent : Blend(th.Faint, th.Bg, 0.45f), TfCenter);
             }
             string title = disp != null ? disp.Title : WeekLogic.RangeTitle(Format.WeekMondayFor(offset, now));
             int titleW = right - Pad - 4;
@@ -620,17 +747,17 @@ sealed class MiniWindow : Form
             {
                 _hits[Hit.Prev] = prev;
                 _hits[Hit.Next] = next;
-                foreach (var (hit, rect, glyph) in new[] { (Hit.Prev, prev, "\uE76B"), (Hit.Next, next, "\uE76C") })
+                foreach (var (hit, rect, glyph) in new[] { (Hit.Prev, prev, FluentIcons.ChevronLeft), (Hit.Next, next, FluentIcons.ChevronRight) })
                 {
                     bool en = IsHitEnabled(hit);
-                    if (_hover == hit && en) { using var hb = new SolidBrush(th.Hover); using var hp = RoundRect(rect, S(6)); g.FillPath(hb, hp); }
+                    if (en) FillHot(g, rect, hit, S(6));
                     Txt(glyph, _fNav, rect, en ? th.Muted : Blend(th.Faint, th.Bg, 0.45f), TfCenter);
                 }
             }
         }
         y += 24 + 4;
 
-        // ---- Tage Mo–So (leere Wochenend-Zeilen gedämpft)
+        // ---- Tage Mo–So (Balken, heute mit Akzentstreifen; leere Wochenenden gedämpft)
         if (disp == null)
         {
             Txt(_app.WeekLoading ? "Lade Woche …" : "Wochenübersicht nicht verfügbar", _fSmall, R(Pad, y, W - 2 * Pad, RowH), th.Muted, TfLeft);
@@ -638,20 +765,60 @@ sealed class MiniWindow : Form
         }
         else
         {
+            int targetMin = _app.DailyTargetMinutes;
             foreach (var r in disp.Rows)
             {
                 if (g != null)
                 {
                     var rowRect = R(Pad - 6, y, W - 2 * Pad + 12, RowH - 2);
-                    if (r.Today) { using var b = new SolidBrush(th.TodayBg); using var p = RoundRect(rowRect, S(6)); g.FillPath(b, p); }
+                    bool weekendEmpty = r.Empty && (r.Label.StartsWith("Sa ", StringComparison.Ordinal) || r.Label.StartsWith("So ", StringComparison.Ordinal));
+                    if (r.Today)
+                    {
+                        using var b = new SolidBrush(th.TodayBg);
+                        using var p = RoundRect(rowRect, S(6));
+                        g.FillPath(b, p);
+                        using var stripe = new SolidBrush(th.TodayStripe);
+                        g.FillRectangle(stripe, rowRect.X, rowRect.Y + S(3), S(3), rowRect.Height - S(6));
+                    }
+                    else if (weekendEmpty)
+                    {
+                        using var b = new SolidBrush(Blend(th.Bg, th.Faint, 0.08f));
+                        using var p = RoundRect(rowRect, S(6));
+                        g.FillPath(b, p);
+                    }
+
+                    // Kleiner Fortschrittsbalken unter der Zeile (nicht bei leeren Zukunftstagen)
+                    if (!r.Empty && !r.Future)
+                    {
+                        var (prim, ot) = DailyProgress.BarSegments(r.NetMs, targetMin);
+                        int barY = S(y + RowH - 5);
+                        int barX = S(Pad);
+                        int barW = S(W - 2 * Pad);
+                        int barH = Math.Max(2, S(2));
+                        using (var track = new SolidBrush(th.ProgressTrack))
+                            g.FillRectangle(track, barX, barY, barW, barH);
+                        int pw = (int)Math.Round(barW * prim);
+                        int ow = (int)Math.Round(barW * ot);
+                        if (pw > 0)
+                        {
+                            using var pb = new SolidBrush(th.Accent);
+                            g.FillRectangle(pb, barX, barY, pw, barH);
+                        }
+                        if (ow > 0)
+                        {
+                            using var ob = new SolidBrush(th.Overtime);
+                            g.FillRectangle(ob, barX + pw, barY, ow, barH);
+                        }
+                    }
+
                     bool muted = r.Future || r.Empty;
                     var color = r.Today ? th.Text : (muted ? th.Faint : th.Muted);
                     var font = r.Today || r.Open ? _fRowBold : _fRow;
-                    int ry = y, rh = RowH - 2;
-                    Txt(r.Label, font, R(Pad, ry, 80, rh), r.Future || r.Empty ? th.Faint : th.Text, TfLeft);
+                    int ry = y, rh = RowH - 5;
+                    Txt(r.Label, font, R(Pad + (r.Today ? 4 : 0), ry, 80, rh), r.Future || r.Empty ? th.Faint : th.Text, TfLeft);
                     Txt(r.Times, font, R(Pad + 80, ry, 96, rh), r.Empty ? th.Faint : color, TfRight);
                     Txt(r.Brk, _fSmall, R(Pad + 80 + 96 + 14, ry, 74, rh), r.Today ? th.Muted : th.Faint, TfLeft);
-                    Txt(r.Dur, r.Empty ? _fRow : _fRowBold, R(W - Pad - 50, ry, 50, rh), r.Open ? th.In : (r.Empty || r.Future ? th.Faint : th.Text), TfRight);
+                    Txt(r.Dur, r.Empty ? _fRow : _fRowBold, R(W - Pad - 50, ry, 50, rh), r.Open ? th.Accent : (r.Empty || r.Future ? th.Faint : th.Text), TfRight);
                 }
                 y += RowH;
             }

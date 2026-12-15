@@ -15,11 +15,12 @@ sealed class TrayApp : ApplicationContext
     readonly MiniWindow _win;
     readonly System.Windows.Forms.Timer _refreshTimer;
     readonly System.Windows.Forms.Timer _tickTimer;
-    readonly Icon _icoIn, _icoBreak, _icoOut, _icoOffline;
     readonly ToolStripMenuItem _miThemeSystem, _miThemeLight, _miThemeDark, _miTheme;
+    readonly ToolStripMenuItem _miTarget;
     readonly ToolStripMenuItem _miBreak, _miStartAt;
     readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miCompact, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
     readonly RegisteredWaitHandle? _showWait;
+    readonly List<ToolStripMenuItem> _miTargetPresets = new();
 
     // ---- Zustand für das Fenster
     public AppState State { get; private set; } = new();
@@ -40,24 +41,25 @@ sealed class TrayApp : ApplicationContext
     public string ThemeMode => ThemeModes.Normalize(Store.Settings.ThemeMode);
     public Theme CurrentTheme => Theme.For(ThemeMode);
     public bool NeedsSetup => !_svc.HasCredentials;
+    public int DailyTargetMinutes => State.DailyTargetMinutes > 0 ? State.DailyTargetMinutes : _svc.EffectiveDailyTargetMinutes();
+
+    /// <summary>Aktuelle Woche aus Cache (auch wenn die Anzeige eine andere KW zeigt).</summary>
+    public WeekData? CurrentWeekData() => WeekOffset == 0 ? Week : _svc.CachedWeek(0);
 
     DateTime _lastAccount = DateTime.MinValue, _lastWeekLoad = DateTime.MinValue, _windowHiddenAt = DateTime.MinValue;
     DateTime _lastDeactivatedAt = DateTime.MinValue;
     bool _refreshAgain, _refreshAgainFull, _loginOpen, _authPrompted, _exiting;
     int _weekReq;
     string _lastTip = "";
-    Icon? _lastIcon;
+    Icon? _ownedTrayIcon;
+    string _trayIconKey = "";
+    DateTime _lastTrayIconMinute = DateTime.MinValue;
 
     public TrayApp(AppStore store, LupaxService svc, EventWaitHandle showEvent, bool autostart, bool updated = false)
     {
         Store = store;
         _svc = svc;
         Autostart.FixPathIfNeeded();
-
-        _icoIn = TrayIcons.Make(ColorTranslator.FromHtml("#16a34a"), false);
-        _icoBreak = TrayIcons.Make(ColorTranslator.FromHtml("#f59e0b"), false);
-        _icoOut = TrayIcons.Make(ColorTranslator.FromHtml("#6b7280"), false);
-        _icoOffline = TrayIcons.Make(ColorTranslator.FromHtml("#9ca3af"), true);
 
         _menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
         _miToggle = new ToolStripMenuItem("Kommen", null, (_, _) => _ = ToggleAsync()) { Font = new Font(SystemFonts.MenuFont ?? Control.DefaultFont, FontStyle.Bold) };
@@ -80,14 +82,27 @@ sealed class TrayApp : ApplicationContext
         _miTheme = new ToolStripMenuItem("Darstellung");
         _miTheme.DropDownItems.AddRange(new ToolStripItem[] { _miThemeSystem, _miThemeLight, _miThemeDark });
         if (_miTheme.DropDown is ToolStripDropDownMenu themeDd) { themeDd.ShowImageMargin = false; themeDd.ShowCheckMargin = true; }
+        _miTarget = new ToolStripMenuItem("Soll-Arbeitszeit");
+        foreach (var m in DailyProgress.PresetMinutes)
+        {
+            double h = m / 60.0;
+            string label = h == Math.Floor(h) ? ((int)h) + " h" : h.ToString("0.#", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " h";
+            var mi = new ToolStripMenuItem(label, null, (_, _) => SetDailyTargetMinutes(m)) { Tag = m };
+            _miTargetPresets.Add(mi);
+            _miTarget.DropDownItems.Add(mi);
+        }
+        _miTarget.DropDownItems.Add(new ToolStripSeparator());
+        _miTarget.DropDownItems.Add(new ToolStripMenuItem("Andere …", null, (_, _) => ChooseCustomDailyTarget()));
+        if (_miTarget.DropDown is ToolStripDropDownMenu targetDd) { targetDd.ShowImageMargin = false; targetDd.ShowCheckMargin = true; }
         _menu.Items.AddRange(new ToolStripItem[]
         {
-            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, new ToolStripSeparator(),
+            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miTarget, new ToolStripSeparator(),
             _miOrg, _miCreds, new ToolStripSeparator(), _miRefresh, _miAutoUpdate, _miVersion, new ToolStripSeparator(), _miExit,
         });
         _menu.Opening += (_, _) => UpdateMenu();
 
-        _tray = new NotifyIcon { Icon = _icoOut, Text = "Lupax", ContextMenuStrip = _menu, Visible = true };
+        _tray = new NotifyIcon { Text = "Lupax", ContextMenuStrip = _menu, Visible = true };
+        _tray.Icon = TrayIcons.Make(ColorTranslator.FromHtml("#6b7280"), false);
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleWindow(); };
         _tray.BalloonTipClicked += (_, _) => ShowWindow();
 
@@ -109,10 +124,10 @@ sealed class TrayApp : ApplicationContext
         _tickTimer.Start();
 
         // Gespeicherten Stand sofort zeigen, dann laden.
-        State = new AppState { NeedsSetup = !_svc.HasCredentials, Status = store.Cache.Status, Overtime = store.Cache.Overtime, SavedAt = store.Cache.SavedAt };
+        State = SnapshotState(store.Cache.Status, store.Cache.Overtime, store.Cache.SavedAt, needsSetup: !_svc.HasCredentials);
         Week = _svc.CachedWeek(0);
         WeekFromCache = Week != null;
-        UpdateTray();
+        UpdateTray(forceIcon: true);
 
         bool showAtStart = !autostart || (Store.Settings.AlwaysOnTop && Store.Settings.ShowWindowOnStart);
         _win.BeginInvoke(new Action(async () =>
@@ -148,7 +163,7 @@ sealed class TrayApp : ApplicationContext
         {
             if (!_svc.HasCredentials)
             {
-                State = new AppState { NeedsSetup = true };
+                State = SnapshotState(null, null, null, needsSetup: true);
                 return;
             }
             bool withAccount = full || DateTime.Now - _lastAccount > TimeSpan.FromMinutes(5);
@@ -160,7 +175,7 @@ sealed class TrayApp : ApplicationContext
                 _authPrompted = false;
                 if (withAccount) _lastAccount = DateTime.Now;
             }
-            UpdateTray();
+            UpdateTray(forceIcon: true);
             _win.UpdateView();
             if (st.AuthFailed) PromptLoginAfterAuthFailure();
             else if (!st.Offline && (full || _win.Visible || DateTime.Now - _lastWeekLoad > TimeSpan.FromMinutes(5)))
@@ -219,6 +234,28 @@ sealed class TrayApp : ApplicationContext
         if (_flash != null && DateTime.Now >= _flashUntil) { _flash = null; _win.UpdateView(); }
         if (_win.Visible) _win.Invalidate();
         UpdateTooltip();
+        // Tray-Fortschrittsring höchstens einmal pro Minute neu zeichnen
+        if (DateTime.Now - _lastTrayIconMinute >= TimeSpan.FromMinutes(1))
+            UpdateTray();
+    }
+
+    AppState SnapshotState(StampStatus? status, string? overtime, long? savedAt, bool needsSetup = false, bool offline = false, bool authFailed = false, string? error = null)
+    {
+        int target = _svc.EffectiveDailyTargetMinutes();
+        bool fromApi = Store.Cache.ApiDailyTargetMinutes is int a && a > 0;
+        return new AppState
+        {
+            NeedsSetup = needsSetup,
+            Status = status,
+            Overtime = overtime,
+            SavedAt = savedAt,
+            Offline = offline,
+            AuthFailed = authFailed,
+            Error = error,
+            DailyTargetMinutes = target,
+            DailyTargetFromApi = fromApi,
+            DailyTargetSource = fromApi ? Store.Cache.ApiDailyTargetField : "DailyTargetMinutes",
+        };
     }
 
     // ------------------------------------------------------------ Kommen / Gehen
@@ -235,7 +272,7 @@ sealed class TrayApp : ApplicationContext
         try
         {
             var r = await _svc.Toggle();
-            if (r.Status != null) State = new AppState { Status = r.Status, Overtime = State.Overtime, SavedAt = Js.NowMs };
+            if (r.Status != null) State = SnapshotState(r.Status, State.Overtime, Js.NowMs);
             if (r.Ok)
             {
                 SetFlash(r.Message, false);
@@ -254,7 +291,7 @@ sealed class TrayApp : ApplicationContext
         {
             Busy = false;
             BusyKind = null;
-            UpdateTray();
+            UpdateTray(forceIcon: true);
             _win.UpdateView();
         }
         var refresh = RefreshAsync(true);
@@ -287,7 +324,7 @@ sealed class TrayApp : ApplicationContext
         try
         {
             var r = await _svc.ClockInAt(start.Value);
-            if (r.Status != null) State = new AppState { Status = r.Status, Overtime = State.Overtime, SavedAt = Js.NowMs };
+            if (r.Status != null) State = SnapshotState(r.Status, State.Overtime, Js.NowMs);
             if (r.Ok)
             {
                 SetFlash(r.Message, false);
@@ -305,7 +342,7 @@ sealed class TrayApp : ApplicationContext
         {
             Busy = false;
             BusyKind = null;
-            UpdateTray();
+            UpdateTray(forceIcon: true);
             _win.UpdateView();
         }
         var refresh = RefreshAsync(true);
@@ -327,7 +364,7 @@ sealed class TrayApp : ApplicationContext
         try
         {
             var r = await _svc.ToggleBreak();
-            if (r.Status != null) State = new AppState { Status = r.Status, Overtime = State.Overtime, SavedAt = Js.NowMs };
+            if (r.Status != null) State = SnapshotState(r.Status, State.Overtime, Js.NowMs);
             if (r.Ok) { SetFlash(r.Message, false); _tray.ShowBalloonTip(4000, "Lupax", r.Message, ToolTipIcon.Info); }
             else if (!r.AuthFailed) hint = r.Message;   // Hinweise/Fehler als Popup statt abgeschnitten in der Statuszeile
             if (r.AuthFailed) PromptLoginAfterAuthFailure();
@@ -337,7 +374,7 @@ sealed class TrayApp : ApplicationContext
         {
             Busy = false;
             BusyKind = null;
-            UpdateTray();
+            UpdateTray(forceIcon: true);
             _win.UpdateView();
         }
         var refresh = RefreshAsync(true);
@@ -457,14 +494,36 @@ sealed class TrayApp : ApplicationContext
         return st.OnBreak ? "Pause" : "Eingestempelt";
     }
 
-    void UpdateTray()
+    void UpdateTray(bool forceIcon = false)
     {
         var st = State.Status;
-        Icon ico;
-        if (NeedsSetup || State.Offline || State.AuthFailed) ico = _icoOffline;
-        else if (st?.StampedIn == true) ico = st.OnBreak ? _icoBreak : _icoIn;
-        else ico = _icoOut;
-        if (!ReferenceEquals(ico, _lastIcon)) { _tray.Icon = ico; _lastIcon = ico; }
+        var now = Js.Now();
+        var week = CurrentWeekData();
+        int target = DailyTargetMinutes;
+        bool showProg = DailyProgress.ShowForToday(week, st, now);
+        double worked = showProg ? DailyProgress.TodayNetMs(week, st, now) : 0;
+        var snap = DailyProgress.Compute(worked, target);
+        double prog = showProg ? Math.Min(1.0, snap.Ratio) : -1;
+        int bucket = showProg ? (int)Math.Round(prog * 20) : -1; // 5-%-Schritte
+
+        Color fill;
+        bool hollow;
+        if (NeedsSetup || State.Offline || State.AuthFailed) { fill = ColorTranslator.FromHtml("#9ca3af"); hollow = true; }
+        else if (st?.StampedIn == true) { fill = st.OnBreak ? ColorTranslator.FromHtml("#f59e0b") : ColorTranslator.FromHtml("#16a34a"); hollow = false; }
+        else { fill = ColorTranslator.FromHtml("#6b7280"); hollow = false; }
+
+        string key = fill.ToArgb() + "|" + hollow + "|" + bucket + "|" + (snap.OverTarget ? 1 : 0) + "|" + SystemInformation.SmallIconSize.Width;
+        bool minuteElapsed = DateTime.Now - _lastTrayIconMinute >= TimeSpan.FromMinutes(1);
+        if (forceIcon || key != _trayIconKey || minuteElapsed)
+        {
+            var ico = TrayIcons.Make(fill, hollow, prog, snap.OverTarget ? ColorTranslator.FromHtml("#2dd4bf") : ColorTranslator.FromHtml("#38bdf8"), snap.OverTarget);
+            var old = _ownedTrayIcon;
+            _tray.Icon = ico;
+            _ownedTrayIcon = ico;
+            _trayIconKey = key;
+            _lastTrayIconMinute = DateTime.Now;
+            old?.Dispose();
+        }
         UpdateTooltip();
     }
 
@@ -479,9 +538,15 @@ sealed class TrayApp : ApplicationContext
         else if (!st.StampedIn) tip = "Lupax · Nicht eingestempelt";
         else
         {
-            var net = Format.DurText(st.LiveNetMs(Js.Now()));
+            var now = Js.Now();
+            var net = Format.DurText(st.LiveNetMs(now));
             tip = st.OnBreak ? "Lupax · Pause · " + net
                 : "Lupax · Eingestempelt seit " + (st.DateIn != null ? Format.Hm(st.DateIn.Value) : "?") + " · " + net;
+            if (DailyProgress.ShowForToday(CurrentWeekData(), st, now))
+            {
+                var snap = DailyProgress.Compute(DailyProgress.TodayNetMs(CurrentWeekData(), st, now), DailyTargetMinutes);
+                tip += " · " + snap.Tooltip;
+            }
         }
         if (Busy) tip = "Lupax · Bitte warten …";
         if (tip.Length > 127) tip = tip.Substring(0, 127);
@@ -510,6 +575,18 @@ sealed class TrayApp : ApplicationContext
         _miThemeSystem.Checked = mode == ThemeModes.System;
         _miThemeLight.Checked = mode == ThemeModes.Light;
         _miThemeDark.Checked = mode == ThemeModes.Dark;
+        int curTarget = Store.Settings.DailyTargetMinutes;
+        bool fromApi = State.DailyTargetFromApi;
+        _miTarget.Enabled = !fromApi; // API-Soll hat Vorrang; Menü nur wenn Einstellung gilt
+        if (fromApi)
+            _miTarget.Text = "Soll-Arbeitszeit (API: " + Format.HmShort(State.DailyTargetMinutes * 60000.0) + " h)";
+        else
+            _miTarget.Text = "Soll-Arbeitszeit";
+        foreach (var mi in _miTargetPresets)
+        {
+            mi.Checked = !fromApi && mi.Tag is int m && m == curTarget;
+            mi.Enabled = !fromApi;
+        }
         ThemeApply.Menu(_menu, CurrentTheme);
     }
 
@@ -573,12 +650,28 @@ sealed class TrayApp : ApplicationContext
         _win.ApplyTopMost();
     }
 
-    /// <summary>Kompaktmodus (Wochenansicht aus) speichern und Fensterhöhe anpassen.</summary>
+    /// <summary>Kompaktmodus (Wochenansicht aus) speichern und Fensterhöhe anpassen (animiert, Oberkante fest).</summary>
     public void SetCompactMode(bool on)
     {
         Store.Settings.CompactMode = on;
         Store.SaveSettings();
+        _win.UpdateView(animateHeight: true);
+    }
+
+    public void SetDailyTargetMinutes(int minutes)
+    {
+        Store.Settings.DailyTargetMinutes = DailyProgress.ClampTargetMinutes(minutes);
+        Store.SaveSettings();
+        State = SnapshotState(State.Status, State.Overtime, State.SavedAt, NeedsSetup, State.Offline, State.AuthFailed, State.Error);
+        UpdateTray(forceIcon: true);
         _win.UpdateView();
+    }
+
+    void ChooseCustomDailyTarget()
+    {
+        using var dlg = new DailyTargetDialog(CurrentTheme, Store.Settings.DailyTargetMinutes);
+        if (WithWindowHeld(() => dlg.ShowDialog(_win.Visible ? _win : null)) == DialogResult.OK)
+            SetDailyTargetMinutes(dlg.Minutes);
     }
 
     /// <summary>Darstellung wählen (System/Hell/Dunkel), speichern und sofort anwenden.</summary>
@@ -629,7 +722,7 @@ sealed class TrayApp : ApplicationContext
         if (ok)
         {
             _authPrompted = false;
-            State = new AppState { Status = Store.Cache.Status, Overtime = Store.Cache.Overtime };
+            State = SnapshotState(Store.Cache.Status, Store.Cache.Overtime, Store.Cache.SavedAt);
             Week = null;
             _lastAccount = DateTime.MinValue;
             UpdateTray();
@@ -687,7 +780,7 @@ sealed class TrayApp : ApplicationContext
             _tray.Dispose();
             _menu.Dispose();
             _win.Dispose();
-            _icoIn.Dispose(); _icoBreak.Dispose(); _icoOut.Dispose(); _icoOffline.Dispose();
+            _ownedTrayIcon?.Dispose();
         }
         base.Dispose(disposing);
     }
