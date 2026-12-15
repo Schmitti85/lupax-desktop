@@ -2,10 +2,13 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.3.1
+- Kein Mica/Backdrop mehr: wieder klarer, deckender Theme-Hintergrund.
+- Keine Tages-Balken in der Wochenliste; heutige Zeile nur leicht aufgehellt mit dünnem Akzentstreifen links.
+
 ## 1.3.0
-- Windows-11-Look: abgerundete Ecken, Mica/Backdrop wo möglich, Akzentfarbe für Buttons und Fortschritt.
+- Windows-11-Look: abgerundete Ecken, Akzentfarbe für Buttons und Fortschritt.
 - Tagesfortschritt unter der Live-Zeit (Soll aus API oder Einstellung „Soll-Arbeitszeit“, Standard 8 h); ab 100 % Überstundenfarbe.
-- Wochenzeilen mit kleinen Balken, heutiger Tag mit Akzentstreifen; leere Wochenenden gedämpft.
 - Kompaktmodus mit sanfter Höhenanimation (Oberkante fest); Hover/Pressed mit Akzent; Fluent-Icons.
 - Tray-Symbol mit Fortschrittsring (max. 1×/min neu, ohne GDI-Lecks).
 

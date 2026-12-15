@@ -116,29 +116,7 @@ public class DailyProgressTests
     }
 
     [Fact]
-    public void BarSegments_Under_And_Over()
-    {
-        var (p0, o0) = DailyProgress.BarSegments(0, 480);
-        Assert.Equal(0, p0);
-        Assert.Equal(0, o0);
-
-        var (p1, o1) = DailyProgress.BarSegments(4 * 3600000, 480);
-        Assert.Equal(0.5, p1, 5);
-        Assert.Equal(0, o1);
-
-        var (p2, o2) = DailyProgress.BarSegments(8 * 3600000, 480);
-        Assert.Equal(1.0, p2, 5);
-        Assert.Equal(0, o2);
-
-        // 10 h bei 8 h Soll → primary 0.8, OT 0.2
-        var (p3, o3) = DailyProgress.BarSegments(10 * 3600000, 480);
-        Assert.Equal(0.8, p3, 5);
-        Assert.Equal(0.2, o3, 5);
-        Assert.Equal(1.0, p3 + o3, 5);
-    }
-
-    [Fact]
-    public void WeekRows_ExposeNetMs_ForBars()
+    public void WeekRows_ExposeNetMs()
     {
         var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, Tz);
         var mon = Format.WeekMondayFor(0, now);

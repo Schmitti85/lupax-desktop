@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.3.0**
+**Version 1.3.1**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -32,7 +32,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
   - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.3.0“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.3.1“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -56,7 +56,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
     - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
   - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung oder über das Tray-Menü. Die Oberkante bleibt stehen; die Höhe animiert sanft (wenn Windows-Animationseffekte an sind).
   - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Anheften und Schließen.
-  - Unter Windows 11: abgerundete Ecken, Mica/Backdrop soweit möglich, Windows-Akzentfarbe für Primäraktionen und Fortschritt.
+  - Unter Windows 11: abgerundete Ecken und Windows-Akzentfarbe für Primäraktionen und Fortschritt (deckender Theme-Hintergrund).
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
   - Ohne gespeicherte Position erscheint das Fenster unten rechts über der Taskleiste.

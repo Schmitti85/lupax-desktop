@@ -175,23 +175,6 @@ public static class DailyProgress
         return new ProgressSnapshot(worked, target, ratio, over, tip);
     }
 
-    /// <summary>
-    /// Wochenzeilen-Balken: Primäranteil und Überstundenanteil (Summe ≤ 1, gekappt).
-    /// Unter Soll: nur Primär = worked/target. Über Soll: volle Breite, split proportional.
-    /// </summary>
-    public static (double Primary, double Overtime) BarSegments(double workedMs, int targetMinutes)
-    {
-        int target = ClampTargetMinutes(targetMinutes);
-        double targetMs = target * 60000.0;
-        double worked = Math.Max(0, workedMs);
-        if (targetMs <= 0 || worked <= 0) return (0, 0);
-        double r = worked / targetMs;
-        if (r <= 1) return (r, 0);
-        // volle Breite: Primär = Soll/Ist, Rest = Überstunden
-        double primary = 1.0 / r;
-        return (primary, 1.0 - primary);
-    }
-
     /// <summary>Füllstand 0‥1 für schmalen Tagesbalken (Überstunden → 1.0, Farbe separat).</summary>
     public static double DailyBarFill(double workedMs, int targetMinutes)
     {

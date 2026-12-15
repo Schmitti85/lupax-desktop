@@ -68,9 +68,7 @@ static class Native
     const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     const int DWMWA_BORDER_COLOR = 34;
-    const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
     const int DWMWCP_ROUND = 2;
-    const int DWMSBT_MAINWINDOW = 2; // Mica
     const int SPI_GETCLIENTAREAANIMATION = 0x1042;
 
     /// <summary>Dunkle Titelleiste (Windows 10 20H1+ / 11), sonst ohne Wirkung.</summary>
@@ -80,32 +78,23 @@ static class Native
         catch { }
     }
 
-    /// <summary>
-    /// Windows 11: Mica/Backdrop, abgerundete Ecken, Rahmen. Unter Windows 10 bzw. ohne Support ohne Wirkung (Fallback: Theme-Hintergrund).
-    /// </summary>
-    public static bool ApplyWindowChrome(IntPtr hwnd, bool dark, Color border)
+    /// <summary>Windows 11: abgerundete Ecken, Rahmenfarbe und immersive Dark Mode. Unter Windows 10 ohne / mit Teilwirkung.</summary>
+    public static void RoundCorners(IntPtr hwnd, bool dark, Color border)
     {
-        bool mica = false;
         try
         {
             int darkMode = dark ? 1 : 0;
             _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
-
             int round = DWMWCP_ROUND;
             _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
-
-            int c = border.R | (border.G << 8) | (border.B << 16);
+            int c = border.R | (border.G << 8) | (border.B << 16); // COLORREF
             _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref c, sizeof(int));
-
-            int backdrop = DWMSBT_MAINWINDOW;
-            mica = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int)) == 0;
         }
-        catch { mica = false; }
-        return mica;
+        catch { }
     }
 
-    /// <summary>Windows 11: abgerundete Ecken und Rahmenfarbe. Unter Windows 10 ohne Wirkung.</summary>
-    public static void RoundCorners(IntPtr hwnd, Color border) => ApplyWindowChrome(hwnd, Theme.SystemUsesDark(), border);
+    /// <summary>Windows 11: abgerundete Ecken und Rahmenfarbe (Dark Mode nach System).</summary>
+    public static void RoundCorners(IntPtr hwnd, Color border) => RoundCorners(hwnd, Theme.SystemUsesDark(), border);
 
     /// <summary>Windows-Akzentfarbe (DWM Colorization bzw. Registry AccentColor).</summary>
     public static Color GetAccentColor()
@@ -202,7 +191,7 @@ sealed class Theme
 {
     public bool Dark { get; private init; }
     public Color Bg, Text, Muted, Faint, In, Out, Warn, Break, Line, TodayBg, Go, Stop, BtnText, Hover;
-    public Color Accent, AccentHover, AccentPressed, Overtime, ProgressTrack, HeaderBg, TodayStripe;
+    public Color Accent, AccentHover, AccentPressed, Overtime, ProgressTrack, TodayStripe;
 
     static Color H(string hex) => ColorTranslator.FromHtml(hex);
 
@@ -240,14 +229,15 @@ sealed class Theme
         {
             Dark = Dark,
             Bg = Bg, Text = Text, Muted = Muted, Faint = Faint, In = In, Out = Out, Warn = Warn, Break = Break,
-            Line = Line, TodayBg = Blend(a, Bg, Dark ? 0.82f : 0.88f), Go = Go, Stop = Stop, BtnText = BtnText,
+            // Heute: nur leicht hellerer Hintergrund (kein kräftiger Akzent-Kasten)
+            Line = Line, TodayBg = Dark ? Blend(Bg, Color.White, 0.06f) : Blend(Bg, Color.Black, 0.04f),
+            Go = Go, Stop = Stop, BtnText = BtnText,
             Hover = Blend(a, Bg, Dark ? 0.78f : 0.90f),
             Accent = a,
             AccentHover = ControlPaint.Light(a, 0.12f),
             AccentPressed = ControlPaint.Dark(a, 0.08f),
             Overtime = Dark ? H("#2dd4bf") : H("#0d9488"),
             ProgressTrack = Dark ? H("#334155") : H("#e2e8f0"),
-            HeaderBg = HeaderBg,
             TodayStripe = a,
         };
     }
@@ -263,25 +253,24 @@ sealed class Theme
     public Color InputBg => Dark ? ColorTranslator.FromHtml("#1e293b") : SystemColors.Window;
     public Color ErrorText => Dark ? ColorTranslator.FromHtml("#f87171") : Color.FromArgb(185, 28, 28);
 
-    // Mica-ähnliche Tönung (WinForms malt opak; DWM-Mica liegt darunter / als Chrome)
     public static readonly Theme LightTheme = new()
     {
         Dark = false,
-        Bg = H("#f3f5f8"), Text = H("#0f172a"), Muted = H("#64748b"), Faint = H("#94a3b8"),
+        Bg = H("#ffffff"), Text = H("#0f172a"), Muted = H("#64748b"), Faint = H("#94a3b8"),
         In = H("#0f766e"), Out = H("#64748b"), Warn = H("#b45309"), Break = H("#a16207"),
-        Line = H("#e2e8f0"), TodayBg = H("#ccfbf1"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#e8eef5"),
+        Line = H("#e2e8f0"), TodayBg = H("#f8fafc"), Go = H("#16a34a"), Stop = H("#dc2626"), BtnText = Color.White, Hover = H("#f1f5f9"),
         Accent = H("#0f766e"), AccentHover = H("#0d9488"), AccentPressed = H("#0f766e"),
-        Overtime = H("#0d9488"), ProgressTrack = H("#e2e8f0"), HeaderBg = H("#eef1f5"), TodayStripe = H("#0f766e"),
+        Overtime = H("#0d9488"), ProgressTrack = H("#e2e8f0"), TodayStripe = H("#0f766e"),
     };
 
     public static readonly Theme DarkTheme = new()
     {
         Dark = true,
-        Bg = H("#1a2332"), Text = H("#f1f5f9"), Muted = H("#94a3b8"), Faint = H("#64748b"),
+        Bg = H("#0f172a"), Text = H("#f1f5f9"), Muted = H("#94a3b8"), Faint = H("#64748b"),
         In = H("#2dd4bf"), Out = H("#94a3b8"), Warn = H("#fbbf24"), Break = H("#facc15"),
-        Line = H("#334155"), TodayBg = H("#134e4a"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#243044"),
+        Line = H("#334155"), TodayBg = H("#1e293b"), Go = H("#16a34a"), Stop = H("#ef4444"), BtnText = Color.White, Hover = H("#1e293b"),
         Accent = H("#2dd4bf"), AccentHover = H("#5eead4"), AccentPressed = H("#14b8a6"),
-        Overtime = H("#2dd4bf"), ProgressTrack = H("#334155"), HeaderBg = H("#141c28"), TodayStripe = H("#2dd4bf"),
+        Overtime = H("#2dd4bf"), ProgressTrack = H("#334155"), TodayStripe = H("#2dd4bf"),
     };
 }
 

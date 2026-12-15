@@ -76,7 +76,7 @@ sealed class MiniWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Native.ApplyWindowChrome(Handle, _theme.Dark, _theme.Line);
+        Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
     }
 
     void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
@@ -96,7 +96,7 @@ sealed class MiniWindow : Form
         if (IsDisposed) return;
         _theme = Theme.For(_app.ThemeMode);
         BackColor = _theme.Bg;
-        if (IsHandleCreated) Native.ApplyWindowChrome(Handle, _theme.Dark, _theme.Line);
+        if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
         _hover = Hit.None;
         _tip.SetToolTip(this, null);
         Invalidate();
@@ -448,9 +448,6 @@ sealed class MiniWindow : Form
         EnsureFonts();
         var g = e.Graphics;
         g.Clear(_theme.Bg);
-        // Dunkler/heller Kopfstreifen (lesbar über Mica-Tönung)
-        using (var hb = new SolidBrush(_theme.HeaderBg))
-            g.FillRectangle(hb, 0, 0, ClientSize.Width, Math.Min(ClientSize.Height, S(36)));
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Render(g);
         // Feiner Rahmen (unter Windows 10 ohne abgerundete Ecken sichtbar)
@@ -757,7 +754,7 @@ sealed class MiniWindow : Form
         }
         y += 24 + 4;
 
-        // ---- Tage Mo–So (Balken, heute mit Akzentstreifen; leere Wochenenden gedämpft)
+        // ---- Tage Mo–So (heute: leicht hellerer Hintergrund + dünner Akzentstreifen; leere Wochenenden gedämpft)
         if (disp == null)
         {
             Txt(_app.WeekLoading ? "Lade Woche …" : "Wochenübersicht nicht verfügbar", _fSmall, R(Pad, y, W - 2 * Pad, RowH), th.Muted, TfLeft);
@@ -765,7 +762,6 @@ sealed class MiniWindow : Form
         }
         else
         {
-            int targetMin = _app.DailyTargetMinutes;
             foreach (var r in disp.Rows)
             {
                 if (g != null)
@@ -775,46 +771,20 @@ sealed class MiniWindow : Form
                     if (r.Today)
                     {
                         using var b = new SolidBrush(th.TodayBg);
-                        using var p = RoundRect(rowRect, S(6));
-                        g.FillPath(b, p);
+                        g.FillRectangle(b, rowRect);
                         using var stripe = new SolidBrush(th.TodayStripe);
-                        g.FillRectangle(stripe, rowRect.X, rowRect.Y + S(3), S(3), rowRect.Height - S(6));
+                        g.FillRectangle(stripe, rowRect.X, rowRect.Y + S(2), Math.Max(1, S(2)), rowRect.Height - S(4));
                     }
                     else if (weekendEmpty)
                     {
-                        using var b = new SolidBrush(Blend(th.Bg, th.Faint, 0.08f));
-                        using var p = RoundRect(rowRect, S(6));
-                        g.FillPath(b, p);
-                    }
-
-                    // Kleiner Fortschrittsbalken unter der Zeile (nicht bei leeren Zukunftstagen)
-                    if (!r.Empty && !r.Future)
-                    {
-                        var (prim, ot) = DailyProgress.BarSegments(r.NetMs, targetMin);
-                        int barY = S(y + RowH - 5);
-                        int barX = S(Pad);
-                        int barW = S(W - 2 * Pad);
-                        int barH = Math.Max(2, S(2));
-                        using (var track = new SolidBrush(th.ProgressTrack))
-                            g.FillRectangle(track, barX, barY, barW, barH);
-                        int pw = (int)Math.Round(barW * prim);
-                        int ow = (int)Math.Round(barW * ot);
-                        if (pw > 0)
-                        {
-                            using var pb = new SolidBrush(th.Accent);
-                            g.FillRectangle(pb, barX, barY, pw, barH);
-                        }
-                        if (ow > 0)
-                        {
-                            using var ob = new SolidBrush(th.Overtime);
-                            g.FillRectangle(ob, barX + pw, barY, ow, barH);
-                        }
+                        using var b = new SolidBrush(Blend(th.Bg, th.Faint, 0.06f));
+                        g.FillRectangle(b, rowRect);
                     }
 
                     bool muted = r.Future || r.Empty;
                     var color = r.Today ? th.Text : (muted ? th.Faint : th.Muted);
                     var font = r.Today || r.Open ? _fRowBold : _fRow;
-                    int ry = y, rh = RowH - 5;
+                    int ry = y, rh = RowH - 2;
                     Txt(r.Label, font, R(Pad + (r.Today ? 4 : 0), ry, 80, rh), r.Future || r.Empty ? th.Faint : th.Text, TfLeft);
                     Txt(r.Times, font, R(Pad + 80, ry, 96, rh), r.Empty ? th.Faint : color, TfRight);
                     Txt(r.Brk, _fSmall, R(Pad + 80 + 96 + 14, ry, 74, rh), r.Today ? th.Muted : th.Faint, TfLeft);
