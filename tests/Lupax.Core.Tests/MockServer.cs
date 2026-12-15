@@ -18,7 +18,15 @@ public sealed class MockServer : IDisposable
     {
         RefDir = Path.Combine(AppContext.BaseDirectory, "reference");
         var l = new TcpListener(System.Net.IPAddress.Loopback, 0); l.Start(); Port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port; l.Stop();
-        var psi = new ProcessStartInfo("node", "mock-lupax-server.mjs") { WorkingDirectory = RefDir, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        var psi = new ProcessStartInfo("node", "mock-lupax-server.mjs")
+        {
+            WorkingDirectory = RefDir,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
         psi.Environment["PORT"] = Port.ToString();
         psi.Environment["TZ"] = "Europe/Berlin";
         _proc = Process.Start(psi)!;
@@ -71,7 +79,15 @@ public static class WidgetRef
         File.WriteAllText(f, cmd.ToJsonString());
         try
         {
-            var psi = new ProcessStartInfo("node", "run-widget.mjs \"" + f + "\"") { WorkingDirectory = refDir, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            var psi = new ProcessStartInfo("node", "run-widget.mjs \"" + f + "\"")
+            {
+                WorkingDirectory = refDir,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
             psi.Environment["TZ"] = "Europe/Berlin";
             using var p = Process.Start(psi)!;
             var stdout = p.StandardOutput.ReadToEnd();
