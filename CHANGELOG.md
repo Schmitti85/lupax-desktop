@@ -2,6 +2,11 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.6.4
+- Akzentfarbe-Popup: Schließen-Symbol ✕ oben rechts; zusätzlich Esc, erneuter Klick auf das Farbsymbol und Klick ins Mini-Fenster.
+- Farbpunkte glatt abgerundet (ohne eckige Fransen), Hover-/Auswahlring DPI-skaliert.
+- Preview `--preview-accent` / `--screenshot` wartet, bis das Popup gezeichnet ist.
+
 ## 1.6.3
 - Dialog „Arbeit starten“: korrekte Darstellung bei Windows-Skalierung 125/150 %, keine Rand-Artefakte mehr.
 - Runde Markierung für Stunde/Minute und abgerundete Schnellknöpfe (Jetzt, −15/−30 min).

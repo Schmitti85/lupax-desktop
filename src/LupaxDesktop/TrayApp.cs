@@ -20,6 +20,9 @@ sealed class TrayApp : ApplicationContext
     readonly List<ToolStripMenuItem> _miAccentPresets = new();
     readonly ToolStripMenuItem _miTarget;
     AccentPickerPopup? _openAccentPopup;
+    DateTime _accentClosedAtUtc = DateTime.MinValue;
+    /// <summary>Preview-Modus: kein Tray, keine API/Login/Updates; Temp-Store.</summary>
+    readonly bool _previewMode;
     readonly ToolStripMenuItem _miBreak;
     readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miCompact, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
     readonly RegisteredWaitHandle? _showWait;
@@ -45,7 +48,7 @@ sealed class TrayApp : ApplicationContext
     /// <summary>Gespeicherte Akzentfarbe (#RRGGBB) oder null = Windows.</summary>
     public string? AccentColorHex => AccentColors.Normalize(Store.Settings.AccentColor);
     public Theme CurrentTheme => Theme.For(ThemeMode, AccentColorHex);
-    public bool NeedsSetup => !_svc.HasCredentials;
+    public bool NeedsSetup => !_previewMode && !_svc.HasCredentials;
     public int DailyTargetMinutes => State.DailyTargetMinutes > 0 ? State.DailyTargetMinutes : _svc.EffectiveDailyTargetMinutes();
 
     /// <summary>Aktuelle Woche aus Cache (auch wenn die Anzeige eine andere KW zeigt).</summary>
@@ -60,11 +63,12 @@ sealed class TrayApp : ApplicationContext
     string _trayIconKey = "";
     DateTime _lastTrayIconMinute = DateTime.MinValue;
 
-    public TrayApp(AppStore store, LupaxService svc, EventWaitHandle showEvent, bool autostart, bool updated = false)
+    public TrayApp(AppStore store, LupaxService svc, EventWaitHandle showEvent, bool autostart, bool updated = false, bool previewMode = false)
     {
         Store = store;
         _svc = svc;
-        Autostart.FixPathIfNeeded();
+        _previewMode = previewMode;
+        if (!_previewMode) Autostart.FixPathIfNeeded();
 
         _menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
         _miToggle = new ToolStripMenuItem("Kommen", null, (_, _) => _ = ToggleAsync()) { Font = new Font(SystemFonts.MenuFont ?? Control.DefaultFont, FontStyle.Bold) };
@@ -117,40 +121,50 @@ sealed class TrayApp : ApplicationContext
         });
         _menu.Opening += (_, _) => UpdateMenu();
 
-        _tray = new NotifyIcon { Text = "Lupax", ContextMenuStrip = _menu, Visible = true };
-        _tray.Icon = TrayIcons.Make(ColorTranslator.FromHtml("#6b7280"), false);
-        _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleWindow(); };
-        _tray.BalloonTipClicked += (_, _) => ShowWindow();
+        _tray = new NotifyIcon { Text = "Lupax", ContextMenuStrip = _menu, Visible = !_previewMode };
+        if (!_previewMode)
+        {
+            _tray.Icon = TrayIcons.Make(ColorTranslator.FromHtml("#6b7280"), false);
+            _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleWindow(); };
+            _tray.BalloonTipClicked += (_, _) => ShowWindow();
+        }
 
         _win = new MiniWindow(this);
         _ = _win.Handle; // Fenster-Handle anlegen (für BeginInvoke aus dem Hintergrund)
         _win.VisibleChanged += (_, _) => { if (!_win.Visible) _windowHiddenAt = DateTime.Now; };
+        if (_previewMode) _win.AllowClose = true;
 
-        _showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) =>
+        if (!_previewMode)
         {
-            try { if (!_exiting && _win.IsHandleCreated) _win.BeginInvoke(new Action(ShowWindow)); } catch { }
-        }, null, -1, false);
+            _showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) =>
+            {
+                try { if (!_exiting && _win.IsHandleCreated) _win.BeginInvoke(new Action(ShowWindow)); } catch { }
+            }, null, -1, false);
+        }
+        else _showWait = null;
 
         _refreshTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
-        _refreshTimer.Tick += (_, _) => _ = RefreshAsync(false);
-        _refreshTimer.Start();
+        _refreshTimer.Tick += (_, _) => { if (!_previewMode) _ = RefreshAsync(false); };
+        if (!_previewMode) _refreshTimer.Start();
 
         _tickTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         _tickTimer.Tick += (_, _) => OnTick();
         _tickTimer.Start();
 
         // Gespeicherten Stand sofort zeigen, dann laden.
-        State = SnapshotState(store.Cache.Status, store.Cache.Overtime, store.Cache.SavedAt, needsSetup: !_svc.HasCredentials);
-        Week = _svc.CachedWeek(0);
+        State = SnapshotState(store.Cache.Status, store.Cache.Overtime, store.Cache.SavedAt, needsSetup: !_previewMode && !_svc.HasCredentials);
+        Week = _previewMode ? store.Cache.Weeks.Values.FirstOrDefault() : _svc.CachedWeek(0);
         WeekFromCache = Week != null;
-        UpdateTray(forceIcon: true);
+        if (!_previewMode) UpdateTray(forceIcon: true);
+        else LastOk = DateTime.Now;
 
-        bool showAtStart = !autostart || (Store.Settings.AlwaysOnTop && Store.Settings.ShowWindowOnStart);
+        bool showAtStart = _previewMode || !autostart || (Store.Settings.AlwaysOnTop && Store.Settings.ShowWindowOnStart);
         _win.BeginInvoke(new Action(async () =>
         {
             try
             {
                 if (showAtStart) ShowWindow();
+                if (_previewMode) return;
                 if (updated) _tray.ShowBalloonTip(5000, "Lupax", "Lupax Desktop wurde auf Version " + SelfUpdate.CurrentText + " aktualisiert.", ToolTipIcon.Info);
                 if (!_svc.HasCredentials) OpenLogin(null);
                 await RefreshAsync(true);
@@ -167,6 +181,20 @@ sealed class TrayApp : ApplicationContext
             catch (Exception ex) { Log.Error(ex); }
         }));
     }
+
+    /// <summary>Preview: Mini-Fenster + geöffnetes Akzent-Popup (kein Persistieren in AppData).</summary>
+    internal MiniWindow PreviewWindow => _win;
+    internal bool IsPreview => _previewMode;
+
+    /// <summary>Akzent-Popup schließen; true wenn eines offen war.</summary>
+    public bool CloseAccentPicker()
+    {
+        if (_openAccentPopup == null || _openAccentPopup.IsDisposed) return false;
+        _openAccentPopup.Dismiss();
+        return true;
+    }
+
+    public bool IsAccentPickerOpen => _openAccentPopup != null && !_openAccentPopup.IsDisposed;
 
     // ------------------------------------------------------------ Aktualisieren
 
@@ -730,15 +758,30 @@ sealed class TrayApp : ApplicationContext
     public void SetAccentColor(string? hex)
     {
         Store.Settings.AccentColor = AccentColors.Normalize(hex);
-        Store.SaveSettings();
+        if (!_previewMode) Store.SaveSettings();
         _win.ApplyTheme();
-        UpdateTray(forceIcon: true);
-        ThemeApply.Menu(_menu, CurrentTheme);
+        if (!_previewMode)
+        {
+            UpdateTray(forceIcon: true);
+            ThemeApply.Menu(_menu, CurrentTheme);
+        }
+        // Offenes Popup neu themen: schließen und Anwender wählt erneut; Farbe ist gesetzt
+        if (_openAccentPopup != null && !_openAccentPopup.IsDisposed)
+            _openAccentPopup.Dismiss();
     }
 
-    /// <summary>Popup am Kopf-Button oder Tray: Presets / Windows / ColorDialog.</summary>
+    /// <summary>Popup am Kopf-Button oder Tray (modelless): Presets / Windows / ColorDialog.</summary>
     public void ShowAccentPicker()
     {
+        // Toggle: schon offen → schließen; Klick der gerade per Deactivate geschlossen hat → nicht sofort neu öffnen
+        if (_openAccentPopup != null && !_openAccentPopup.IsDisposed)
+        {
+            _openAccentPopup.Dismiss();
+            return;
+        }
+        if ((DateTime.UtcNow - _accentClosedAtUtc).TotalMilliseconds < 280)
+            return;
+
         Rectangle anchor;
         if (_win.Visible && !_win.IsDisposed)
         {
@@ -750,26 +793,33 @@ sealed class TrayApp : ApplicationContext
         {
             anchor = new Rectangle(Cursor.Position, Size.Empty);
         }
-        using var popup = new AccentPickerPopup(
+
+        var popup = new AccentPickerPopup(
             CurrentTheme,
             AccentColorHex,
             SetAccentColor,
             () => Store.Settings.CustomAccentColors ?? new List<string>(),
-            list => { Store.Settings.CustomAccentColors = list; Store.SaveSettings(); });
-        _openAccentPopup = popup;
-        try
-        {
-            WithWindowHeld(() =>
+            list =>
             {
-                popup.Location = new Point(anchor.X - popup.Width + (int)Math.Round(22 * popup.DeviceDpi / 96f), anchor.Y);
-                var wa = Screen.FromPoint(popup.Location).WorkingArea;
-                popup.Left = Math.Max(wa.Left, Math.Min(popup.Left, wa.Right - popup.Width));
-                popup.Top = Math.Max(wa.Top, Math.Min(popup.Top, wa.Bottom - popup.Height));
-                popup.ShowDialog(_win.Visible ? _win : null);
-                return true;
+                Store.Settings.CustomAccentColors = list;
+                if (!_previewMode) Store.SaveSettings();
             });
-        }
-        finally { _openAccentPopup = null; }
+        _openAccentPopup = popup;
+        _win.HoldOpen++;
+        popup.FormClosed += (_, _) =>
+        {
+            if (ReferenceEquals(_openAccentPopup, popup)) _openAccentPopup = null;
+            _accentClosedAtUtc = DateTime.UtcNow;
+            if (_win.HoldOpen > 0) _win.HoldOpen--;
+            try { popup.Dispose(); } catch { }
+        };
+        popup.Location = new Point(anchor.X - popup.Width + (int)Math.Round(22 * popup.DeviceDpi / 96f), anchor.Y);
+        var wa = Screen.FromPoint(popup.Location).WorkingArea;
+        popup.Left = Math.Max(wa.Left, Math.Min(popup.Left, wa.Right - popup.Width));
+        popup.Top = Math.Max(wa.Top, Math.Min(popup.Top, wa.Bottom - popup.Height));
+        // Modelless: Klicks ins Mini-Fenster schließen per Deactivate; Icon-Klick togglet
+        if (_win.Visible && !_win.IsDisposed) popup.Show(_win);
+        else popup.Show();
     }
 
     void ChooseCustomAccentColor()
@@ -858,19 +908,30 @@ sealed class TrayApp : ApplicationContext
 
     // ------------------------------------------------------------ Ende
 
+    /// <summary>Preview beenden (kein Speichern in AppData).</summary>
+    internal void PreviewExit()
+    {
+        if (!_previewMode) return;
+        Exit();
+    }
+
     void Exit()
     {
         if (_exiting) return;
         _exiting = true;
         try
         {
-            Store.Settings.ShowWindowOnStart = AlwaysOnTop && _win.Visible;
-            Store.SaveSettings();
+            if (!_previewMode)
+            {
+                Store.Settings.ShowWindowOnStart = AlwaysOnTop && _win.Visible;
+                Store.SaveSettings();
+            }
         }
         catch { }
         _refreshTimer.Stop();
         _tickTimer.Stop();
         _tray.Visible = false;
+        CloseAccentPicker();
         _win.AllowClose = true;
         _win.Close();
         ExitThread();

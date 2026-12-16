@@ -304,7 +304,11 @@ sealed class MiniWindow : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.KeyCode == Keys.Escape) Hide();
+        if (e.KeyCode == Keys.Escape)
+        {
+            if (_app.CloseAccentPicker()) { e.Handled = true; return; }
+            Hide();
+        }
         else if (e.KeyCode == Keys.Left) _app.PrevWeek();
         else if (e.KeyCode == Keys.Right) _app.NextWeek();
         else if (e.KeyCode == Keys.Home) _app.TodayWeek();
@@ -438,6 +442,9 @@ sealed class MiniWindow : Form
         if (e.Button != MouseButtons.Left) return;
         _down = HitAt(e.Location);
         if (_down is Hit.Status or Hit.Title or Hit.Progress || (_down == Hit.Msg && _msgFull == null)) _down = Hit.None;
+        // Akzent-Popup: Klick irgendwo im Mini-Fenster schließt es (außer erneut auf Akzent → Toggle in ShowAccentPicker)
+        if (_app.IsAccentPickerOpen && _down != Hit.Accent)
+            _app.CloseAccentPicker();
         if (_down != Hit.None) Invalidate();
         if (_down == Hit.None)
         {
