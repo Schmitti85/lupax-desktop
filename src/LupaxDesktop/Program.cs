@@ -1,3 +1,4 @@
+using System.Drawing.Imaging;
 using Lupax.Core;
 
 namespace LupaxDesktop;
@@ -10,6 +11,10 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Preview/Screenshot: kein Mutex, kein AppStore, keine API, keine Tray-App
+        if (TryRunPreviewDialog(args))
+            return;
+
         bool updated = args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
         using var mutex = new Mutex(true, MutexName, out bool created);
         if (!created && updated)
@@ -42,6 +47,106 @@ static class Program
         using var app = new TrayApp(store, svc, showEvent, autostart, updated);
         Application.Run(app);
         GC.KeepAlive(mutex);
+    }
+
+    /// <summary>
+    /// <c>--preview-dialog [light|dark]</c> öffnet nur „Arbeit starten“ mit Fake-Daten.
+    /// Optional <c>--screenshot &lt;path&gt;</c>: PNG speichern (PrintWindow, Monitor-DPI) und beenden.
+    /// </summary>
+    static bool TryRunPreviewDialog(string[] args)
+    {
+        int idx = Array.FindIndex(args, a => string.Equals(a, "--preview-dialog", StringComparison.OrdinalIgnoreCase));
+        if (idx < 0) return false;
+
+        string mode = "light";
+        if (idx + 1 < args.Length && !args[idx + 1].StartsWith('-'))
+        {
+            var m = args[idx + 1].Trim().ToLowerInvariant();
+            if (m is "light" or "dark") mode = m;
+        }
+
+        string? shotPath = null;
+        int sIdx = Array.FindIndex(args, a => string.Equals(a, "--screenshot", StringComparison.OrdinalIgnoreCase));
+        if (sIdx >= 0 && sIdx + 1 < args.Length && !string.IsNullOrWhiteSpace(args[sIdx + 1]))
+            shotPath = args[sIdx + 1];
+
+        ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+
+        bool dark = mode == "dark";
+        var theme = (dark ? Theme.DarkTheme : Theme.LightTheme).WithAccent(ColorTranslator.FromHtml("#dc2626"));
+        var projects = new List<ProjectOption>
+        {
+            new() { Id = 1, Title = "26-1181 - DFB AO Bundestag Messe FFM" },
+            new() { Id = 2, Title = "Kurzprojekt" },
+            new() { Id = 3, Title = "Weiteres Projekt mit längerem Namen zum Testen" },
+        };
+
+        using var dlg = new StartWorkDialog(theme, projects, preferredProjectId: 1);
+        dlg.StartPosition = FormStartPosition.CenterScreen;
+        dlg.TopMost = true;
+        dlg.ShowInTaskbar = true;
+        dlg.Text = "Lupax Desktop – Arbeit starten (Preview)";
+
+        if (shotPath != null)
+        {
+            dlg.Shown += (_, _) =>
+            {
+                // Fokus auf Zeitfeld (Segment-Pill), dann paint + Capture
+                Application.DoEvents();
+                dlg.Activate();
+                Application.DoEvents();
+                Thread.Sleep(250);
+                Application.DoEvents();
+                try
+                {
+                    CaptureWindowPng(dlg, shotPath);
+                }
+                catch (Exception ex)
+                {
+                    try { Console.Error.WriteLine("screenshot failed: " + ex.Message); } catch { }
+                    Environment.ExitCode = 1;
+                }
+                dlg.Close();
+            };
+            Application.Run(dlg);
+        }
+        else
+        {
+            Application.Run(dlg);
+        }
+        return true;
+    }
+
+    /// <summary>Fenster inkl. Non-Client bei aktueller Monitor-DPI als PNG speichern.</summary>
+    static void CaptureWindowPng(Form f, string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        int w = Math.Max(1, f.Width);
+        int h = Math.Max(1, f.Height);
+        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr hdc = g.GetHdc();
+            try
+            {
+                // PW_RENDERFULLCONTENT: DWM-Inhalt inkl. Titelzeile
+                bool ok = Native.PrintWindow(f.Handle, hdc, Native.PW_RENDERFULLCONTENT);
+                if (!ok)
+                    ok = Native.PrintWindow(f.Handle, hdc, 0);
+                if (!ok)
+                {
+                    g.ReleaseHdc(hdc);
+                    hdc = IntPtr.Zero;
+                    f.DrawToBitmap(bmp, new Rectangle(0, 0, w, h));
+                }
+            }
+            finally
+            {
+                if (hdc != IntPtr.Zero) g.ReleaseHdc(hdc);
+            }
+        }
+        bmp.Save(path, ImageFormat.Png);
     }
 }
 

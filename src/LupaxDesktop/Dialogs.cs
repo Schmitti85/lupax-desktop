@@ -179,8 +179,9 @@ public sealed class StartWorkDialog : Form
     {
         _th = theme;
         Text = "Lupax Desktop – Arbeit starten";
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        // Kein AutoScaleMode.Dpi: Größen bereits über DeviceDpi/LogicalToDeviceUnits –
+        // sonst doppelte Skalierung und abgeschnittene Chips bei 125/150 %.
+        AutoScaleMode = AutoScaleMode.None;
         Font = new Font("Segoe UI", 9.75f);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -194,6 +195,7 @@ public sealed class StartWorkDialog : Form
         ForeColor = theme.Text;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath); } catch { }
 
+        // Per-monitor DPI (Handle ggf. noch nicht da → System-DPI / Primary)
         float dpi = DeviceDpi / 96f;
         int S(int v) => (int)Math.Round(v * dpi);
         int contentW = S(360);
@@ -207,23 +209,24 @@ public sealed class StartWorkDialog : Form
         {
             Text = "Arbeit starten", AutoSize = true,
             Font = new Font("Segoe UI Semibold", 12.5f),
-            ForeColor = theme.Text, BackColor = Color.Transparent,
+            ForeColor = theme.Text, BackColor = theme.Bg,
             Margin = new Padding(0, 0, 0, 6),
         };
         var intro = new Label
         {
             Text = "Startzeit und optional Projekt – wie in Lupax.\nDatum: heute, " + now.ToString("ddd dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE")),
             AutoSize = true, MaximumSize = new Size(contentW, 0),
-            ForeColor = theme.Muted, BackColor = Color.Transparent,
+            ForeColor = theme.Muted, BackColor = theme.Bg,
             Margin = new Padding(0, 0, 0, 12), Tag = "muted",
         };
         var timeLabel = new Label
         {
-            Text = "Beginn", AutoSize = true, ForeColor = theme.Text, BackColor = Color.Transparent,
+            Text = "Beginn", AutoSize = true, ForeColor = theme.Text, BackColor = theme.Bg,
             Margin = new Padding(0, 0, 0, 4),
         };
 
-        int timeH = S(40), chipH = S(26), chipGap = S(8);
+        // Chip-Höhe großzügig: Text + AA-Rand dürfen nicht abgeschnitten werden
+        int timeH = S(40), chipH = S(30), chipGap = S(8);
         _time = new FluentTimeEdit(theme, now.Hour, now.Minute)
         {
             Size = new Size(S(132), timeH),
@@ -234,12 +237,12 @@ public sealed class StartWorkDialog : Form
 
         var uhr = new Label
         {
-            Text = "Uhr", AutoSize = true, ForeColor = theme.Muted, BackColor = Color.Transparent,
+            Text = "Uhr", AutoSize = true, ForeColor = theme.Muted, BackColor = theme.Bg,
         };
         var timeRow = new Panel
         {
             Size = new Size(contentW, timeH),
-            BackColor = Color.Transparent,
+            BackColor = theme.Bg,
             Margin = new Padding(0, 0, 0, S(6)),
         };
         timeRow.Controls.Add(_time);
@@ -247,14 +250,16 @@ public sealed class StartWorkDialog : Form
         // „Uhr“ vertikal zur Zeitfeld-Mitte ausrichten (nach PreferredSize)
         uhr.Location = new Point(_time.Right + S(10), Math.Max(0, (_time.Height - uhr.PreferredHeight) / 2));
 
+        // Feste Zeilenhöhe (kein AutoSize-Clipping am unteren Chip-Rand)
         var chips = new FlowLayoutPanel
         {
-            AutoSize = true,
+            AutoSize = false,
+            Size = new Size(contentW, chipH + S(4)),
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
-            BackColor = Color.Transparent,
+            BackColor = theme.Bg,
             Margin = new Padding(0, 0, 0, S(10)),
-            Padding = Padding.Empty,
+            Padding = new Padding(0, S(2), 0, S(2)),
         };
         // ASCII-Minus (kein U+2212), gleiche Höhe/Abstände, linksbündig unter dem Zeitfeld
         FluentChip MakeChip(string text, int width)
@@ -262,14 +267,15 @@ public sealed class StartWorkDialog : Form
             var c = new FluentChip(theme, text)
             {
                 Size = new Size(width, chipH),
+                MinimumSize = new Size(width, chipH),
                 Margin = new Padding(0, 0, chipGap, 0),
                 Anchor = AnchorStyles.Left | AnchorStyles.Top,
             };
             return c;
         }
-        var chipNow = MakeChip("Jetzt", S(56));
-        var chip15 = MakeChip("-15 min", S(72));
-        var chip30 = MakeChip("-30 min", S(72));
+        var chipNow = MakeChip("Jetzt", S(64));
+        var chip15 = MakeChip("-15 min", S(80));
+        var chip30 = MakeChip("-30 min", S(80));
         chip30.Margin = new Padding(0); // letzter Chip ohne Extra-Abstand
         chipNow.Click += (_, _) =>
         {
@@ -289,7 +295,7 @@ public sealed class StartWorkDialog : Form
         {
             projectLabel = new Label
             {
-                Text = "Projekt", AutoSize = true, ForeColor = theme.Text, BackColor = Color.Transparent,
+                Text = "Projekt", AutoSize = true, ForeColor = theme.Text, BackColor = theme.Bg,
                 Margin = new Padding(0, 2, 0, 4),
             };
             _project = new FluentSearchCombo(theme)
@@ -307,14 +313,14 @@ public sealed class StartWorkDialog : Form
         _error = new Label
         {
             AutoSize = true, MaximumSize = new Size(contentW, 0), Tag = "error",
-            ForeColor = theme.ErrorText, BackColor = Color.Transparent,
+            ForeColor = theme.ErrorText, BackColor = theme.Bg,
             Visible = false, Margin = new Padding(0, 0, 0, 8),
         };
 
         var buttons = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.RightToLeft, AutoSize = true,
-            Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent,
+            Dock = DockStyle.Fill, WrapContents = false, BackColor = theme.Bg,
             Margin = new Padding(0, 8, 0, 0),
         };
         int btnH = S(34);

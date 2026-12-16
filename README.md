@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.6.2**
+**Version 1.6.3**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -32,7 +32,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Automatisch nach Updates suchen (an/aus)
   - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
   - Akzentfarbe (Presets, Windows-Akzent oder eigene Farbe)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.6.2“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.6.3“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.

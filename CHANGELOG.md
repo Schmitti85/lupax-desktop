@@ -2,6 +2,11 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.6.3
+- Dialog „Arbeit starten“: korrekte Darstellung bei Windows-Skalierung 125/150 %, keine Rand-Artefakte mehr.
+- Runde Markierung für Stunde/Minute und abgerundete Schnellknöpfe (Jetzt, −15/−30 min).
+- Preview-Schalter `--preview-dialog` / `--screenshot` (nur Fake-Daten, ohne API und Einstellungen).
+
 ## 1.6.2
 - Glas-Design entfernt (Acrylic, Einstellung, Akzentfarbe-Popup und Tray-Eintrag).
 - Dialog „Arbeit starten“: Zeitfeld ohne eckige Rand-Artefakte, zentrierte Segment-Markierung, Chips auf einer Linie mit gleichen Abständen; Hell- und Dunkelmodus.

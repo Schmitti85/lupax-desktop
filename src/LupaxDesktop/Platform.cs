@@ -60,8 +60,11 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool SystemParametersInfo(int uiAction, int uiParam, ref int pvParam, int fWinIni);
+    public const uint PW_CLIENTONLY = 0x1;
+    public const uint PW_RENDERFULLCONTENT = 0x2;
 
     public const int WM_NCLBUTTONDOWN = 0xA1;
     public const int HTCAPTION = 2;

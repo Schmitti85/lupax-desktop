@@ -4,18 +4,30 @@ using Lupax.Core;
 
 namespace LupaxDesktop;
 
-/// <summary>Gemeinsame Fluent-Steuerelemente für Dialoge und Popups (Hell/Dunkel, Akzent).</summary>
+/// <summary>
+/// Fluent-Zeichenhelfer: float-Geometrie, Stift-Inset (halbe Strichstärke),
+/// damit Anti-Alias bei 100/125/150 % DPI nicht am Control-Rand abgeschnitten wird.
+/// Kein SetWindowRgn.
+/// </summary>
 static class FluentDraw
 {
-    public static GraphicsPath RoundRect(Rectangle r, int radius)
+    public static float DpiScale(Control c) => Math.Max(1f, c.DeviceDpi / 96f);
+
+    /// <summary>Logische Pixel → Gerätepixel (PerMonitorV2).</summary>
+    public static float Ui(Control c, float logicalPx) => logicalPx * DpiScale(c);
+
+    public static GraphicsPath RoundRect(RectangleF r, float radius)
     {
         var p = new GraphicsPath();
-        int d = Math.Max(1, radius * 2);
-        if (r.Width < d || r.Height < d)
+        // Radius darf half height sein (Pill) – nicht mit <= d auf Rechteck zurückfallen
+        float maxRad = Math.Min(r.Width, r.Height) / 2f;
+        if (maxRad < 0.5f || r.Width < 1f || r.Height < 1f)
         {
             p.AddRectangle(r);
             return p;
         }
+        float rad = Math.Clamp(radius, 0f, maxRad);
+        float d = rad * 2f;
         p.AddArc(r.X, r.Y, d, d, 180, 90);
         p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
@@ -24,18 +36,54 @@ static class FluentDraw
         return p;
     }
 
-    public static void FillRound(Graphics g, Rectangle r, int radius, Color fill)
+    /// <summary>
+    /// Rechteck so insetten, dass ein zentrierter Stroke der Breite <paramref name="penWidth"/>
+    /// inkl. AA-Fransen vollständig innerhalb von <paramref name="client"/> bleibt.
+    /// </summary>
+    public static RectangleF ContentBounds(Rectangle client, float penWidth)
+    {
+        // Hälfte Stift + 0.5 px AA-Puffer (skaliert mit DPI über penWidth)
+        float pad = penWidth * 0.5f + 0.5f;
+        float w = client.Width - pad * 2f;
+        float h = client.Height - pad * 2f;
+        if (w < 1f) w = 1f;
+        if (h < 1f) h = 1f;
+        return new RectangleF(client.X + pad, client.Y + pad, w, h);
+    }
+
+    public static void FillParentBg(Graphics g, Control c)
+    {
+        Color bg = c.Parent?.BackColor ?? c.BackColor;
+        if (bg.A == 0) bg = SystemColors.Control;
+        using var b = new SolidBrush(bg);
+        g.FillRectangle(b, c.ClientRectangle);
+    }
+
+    public static void FillRound(Graphics g, RectangleF r, float radius, Color fill)
     {
         using var b = new SolidBrush(fill);
         using var path = RoundRect(r, radius);
         g.FillPath(b, path);
     }
 
-    public static void StrokeRound(Graphics g, Rectangle r, int radius, Color stroke, float width = 1f)
+    public static void StrokeRound(Graphics g, RectangleF r, float radius, Color stroke, float width = 1f)
     {
-        using var pen = new Pen(stroke, width);
+        using var pen = new Pen(stroke, Math.Max(0.75f, width))
+        {
+            Alignment = PenAlignment.Center,
+            LineJoin = LineJoin.Round,
+        };
         using var path = RoundRect(r, radius);
         g.DrawPath(pen, path);
+    }
+
+    public static void Prepare(Graphics g)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.CompositingMode = CompositingMode.SourceOver;
+        g.CompositingQuality = CompositingQuality.HighQuality;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
     }
 }
 
@@ -60,19 +108,16 @@ sealed class FluentButton : Control, IButtonControl
         _th = th;
         _primary = primary;
         Text = text;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.Transparent;
+        // Opaque + kein Transparent: Ecken = Parent-Bg, kein schwarzer Double-Buffer
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+        BackColor = th.Bg;
         TabStop = true;
         Cursor = Cursors.Hand;
         Size = new Size(100, 32);
         Font = new Font("Segoe UI Semibold", 9.5f);
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
-        e.Graphics.FillRectangle(b, ClientRectangle);
-    }
+    protected override void OnPaintBackground(PaintEventArgs e) { /* OnPaint füllt alles */ }
 
     public void NotifyDefault(bool value) { }
     public void PerformClick() { if (CanSelect) OnClick(EventArgs.Empty); }
@@ -97,13 +142,12 @@ sealed class FluentButton : Control, IButtonControl
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        using (var pb = new SolidBrush(Parent?.BackColor ?? _th.Bg))
-            g.FillRectangle(pb, ClientRectangle);
-        var r = new Rectangle(1, 1, Width - 3, Height - 3);
-        int rad = Math.Max(6, r.Height / 4);
+        FluentDraw.Prepare(g);
+        FluentDraw.FillParentBg(g, this);
+
+        float penW = FluentDraw.Ui(this, 1f);
+        var r = FluentDraw.ContentBounds(ClientRectangle, penW);
+        float rad = Math.Max(FluentDraw.Ui(this, 6f), r.Height / 4f);
         Color bg, fg, border;
         if (_primary)
         {
@@ -121,11 +165,12 @@ sealed class FluentButton : Control, IButtonControl
             border = _th.Line;
         }
         FluentDraw.FillRound(g, r, rad, bg);
-        FluentDraw.StrokeRound(g, r, rad, border);
-        TextRenderer.DrawText(g, Text, Font, r, fg,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        FluentDraw.StrokeRound(g, r, rad, border, penW);
+        var textR = Rectangle.Round(r);
+        TextRenderer.DrawText(g, Text, Font, textR, fg,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         if (Focused && ShowFocusCues)
-            ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(r, -3, -3));
+            ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(textR, -3, -3));
     }
 }
 
@@ -139,12 +184,12 @@ sealed class FluentChip : Control
     {
         _th = th;
         Text = text;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.Transparent;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+        BackColor = th.Bg;
         Cursor = Cursors.Hand;
         Font = new Font("Segoe UI", 8.5f);
-        Size = new Size(72, 26);
-        MinimumSize = new Size(56, 26);
+        Size = new Size(72, 28);
+        MinimumSize = new Size(56, 28);
         TabStop = false;
         Margin = new Padding(0, 0, 8, 0);
     }
@@ -154,34 +199,32 @@ sealed class FluentChip : Control
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _down = true; Invalidate(); } }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _down = false; Invalidate(); }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
-        e.Graphics.FillRectangle(b, ClientRectangle);
-    }
+    protected override void OnPaintBackground(PaintEventArgs e) { }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        using (var b = new SolidBrush(Parent?.BackColor ?? _th.Bg))
-            g.FillRectangle(b, ClientRectangle);
-        // Inset 1px so AA stroke stays inside the control bounds
-        var r = new Rectangle(1, 1, Width - 3, Height - 3);
-        int rad = Math.Max(6, r.Height / 2);
+        FluentDraw.Prepare(g);
+        FluentDraw.FillParentBg(g, this);
+
+        float penW = FluentDraw.Ui(this, 1f);
+        var r = FluentDraw.ContentBounds(ClientRectangle, penW);
+        // Pill bzw. ~7 px Radius (DPI-skaliert), Ecken = Dialog-Hintergrund (FillParentBg)
+        float rad = Math.Min(r.Height / 2f, Math.Max(FluentDraw.Ui(this, 7f), r.Height * 0.45f));
         Color bg = _down ? Theme.Blend(_th.Accent, _th.Bg, 0.78f)
             : _hover ? _th.Hover
             : (_th.Dark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249));
         Color border = _hover || _down ? Theme.Blend(_th.Accent, _th.Line, 0.45f) : _th.Line;
         FluentDraw.FillRound(g, r, rad, bg);
-        FluentDraw.StrokeRound(g, r, rad, border, 1f);
-        TextRenderer.DrawText(g, Text, Font, r, _th.Text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        FluentDraw.StrokeRound(g, r, rad, border, penW);
+        // Text in leicht insettem Rechteck, damit es nicht am unteren Rand abgeschnitten wirkt
+        var textR = Rectangle.Round(RectangleF.Inflate(r, -FluentDraw.Ui(this, 2f), -FluentDraw.Ui(this, 1f)));
+        TextRenderer.DrawText(g, Text, Font, textR, _th.Text,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
     }
 }
 
-/// <summary>HH : MM Zeitfeld mit Tastatur, Mausrad und optionalen ▲▼.</summary>
+/// <summary>HH : MM Zeitfeld mit Tastatur, Mausrad und Segment-Pill.</summary>
 sealed class FluentTimeEdit : Control
 {
     readonly Theme _th;
@@ -199,19 +242,15 @@ sealed class FluentTimeEdit : Control
         _th = th;
         _hour = Math.Clamp(hour, 0, 23);
         _minute = Math.Clamp(minute, 0, 59);
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.Transparent;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+        BackColor = th.Bg;
         TabStop = true;
         Font = new Font("Segoe UI Semibold", 16f);
         Size = new Size(140, 40);
         Cursor = Cursors.IBeam;
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
-        e.Graphics.FillRectangle(b, ClientRectangle);
-    }
+    protected override void OnPaintBackground(PaintEventArgs e) { }
 
     public void SetTime(int hour, int minute)
     {
@@ -316,35 +355,53 @@ sealed class FluentTimeEdit : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        // Ecken mit Dialog-Hintergrund füllen, damit keine eckigen Artefakte am runden Rand bleiben
-        using (var bg = new SolidBrush(Parent?.BackColor ?? _th.Bg))
-            g.FillRectangle(bg, ClientRectangle);
+        FluentDraw.Prepare(g);
+        FluentDraw.FillParentBg(g, this);
 
-        var r = new Rectangle(1, 1, Width - 3, Height - 3);
-        int rad = Math.Max(8, r.Height / 2 - 2);
+        float penW = _focused ? FluentDraw.Ui(this, 1.6f) : FluentDraw.Ui(this, 1f);
+        var r = FluentDraw.ContentBounds(ClientRectangle, penW);
+        float rad = Math.Max(FluentDraw.Ui(this, 8f), r.Height / 2f - FluentDraw.Ui(this, 2f));
         FluentDraw.FillRound(g, r, rad, _th.InputBg);
         Color border = _focused ? _th.Accent : _hover ? Theme.Blend(_th.Accent, _th.Line, 0.5f) : _th.Line;
-        FluentDraw.StrokeRound(g, r, rad, border, _focused ? 1.6f : 1f);
+        FluentDraw.StrokeRound(g, r, rad, border, penW);
 
         string hh = _focusPart == 0 && _buf.Length > 0 ? _buf : _hour.ToString("00");
         string mm = _focusPart == 1 && _buf.Length > 0 ? _buf : _minute.ToString("00");
 
-        using var font = new Font("Segoe UI Semibold", Math.Max(12f, Height * 0.42f), FontStyle.Regular, GraphicsUnit.Pixel);
-        int mid = Width / 2;
-        int segPadX = 8, segPadY = 7;
-        var hr = new Rectangle(segPadX, 0, mid - segPadX - 4, Height);
-        var mr = new Rectangle(mid + 4, 0, Width - mid - segPadX - 4, Height);
+        float fontPx = Math.Max(FluentDraw.Ui(this, 12f), Height * 0.42f);
+        using var font = new Font("Segoe UI Semibold", fontPx, FontStyle.Regular, GraphicsUnit.Pixel);
+        float mid = Width / 2f;
+        // Text-Segmente leicht innen; Highlight-Pill nochmals inset vom Feld-Rand
+        float segPadX = FluentDraw.Ui(this, 8f);
+        float gap = FluentDraw.Ui(this, 4f);
+        var hr = new Rectangle(
+            (int)Math.Round(segPadX),
+            0,
+            (int)Math.Round(mid - segPadX - gap),
+            Height);
+        var mr = new Rectangle(
+            (int)Math.Round(mid + gap),
+            0,
+            (int)Math.Round(Width - mid - segPadX - gap),
+            Height);
         if (_focused)
         {
             var sel = _focusPart == 0 ? hr : mr;
-            var pill = new Rectangle(sel.X + 2, segPadY, Math.Max(8, sel.Width - 4), Height - segPadY * 2);
-            FluentDraw.FillRound(g, pill, pill.Height / 2, Color.FromArgb(55, _th.Accent));
+            // Inset vom inneren Feld-Rand auf allen Seiten (DPI-skaliert), vertikal zentriert
+            float inset = FluentDraw.Ui(this, 4f);
+            float pillX = Math.Max(r.X + inset, sel.X + FluentDraw.Ui(this, 2f));
+            float pillY = r.Y + inset;
+            float pillRight = Math.Min(r.Right - inset, sel.Right - FluentDraw.Ui(this, 2f));
+            float pillBottom = r.Bottom - inset;
+            float pillW = Math.Max(FluentDraw.Ui(this, 8f), pillRight - pillX);
+            float pillH = Math.Max(FluentDraw.Ui(this, 8f), pillBottom - pillY);
+            var pill = new RectangleF(pillX, pillY, pillW, pillH);
+            float pillRad = pill.Height / 2f; // echte Pill
+            FluentDraw.FillRound(g, pill, pillRad, Color.FromArgb(55, _th.Accent));
         }
         TextRenderer.DrawText(g, hh, font, hr, _th.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-        TextRenderer.DrawText(g, ":", font, new Rectangle(mid - 6, 0, 12, Height), _th.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        int colonW = (int)Math.Round(FluentDraw.Ui(this, 12f));
+        TextRenderer.DrawText(g, ":", font, new Rectangle((int)Math.Round(mid) - colonW / 2, 0, colonW, Height), _th.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
         TextRenderer.DrawText(g, mm, font, mr, _th.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
     }
 }
@@ -366,19 +423,15 @@ sealed class FluentSearchCombo : Control
     public FluentSearchCombo(Theme th)
     {
         _th = th;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
-        BackColor = Color.Transparent;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+        BackColor = th.Bg;
         TabStop = true;
         Cursor = Cursors.Hand;
         Font = new Font("Segoe UI", 9.5f);
         Height = 34;
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
-        e.Graphics.FillRectangle(b, ClientRectangle);
-    }
+    protected override void OnPaintBackground(PaintEventArgs e) { }
 
     public void SetItems(IEnumerable<(long? Id, string Title)> items, long? selectedId)
     {
@@ -411,7 +464,6 @@ sealed class FluentSearchCombo : Control
     {
         base.OnLostFocus(e);
         _focused = false;
-        // Drop schließt sich selbst bei Deactivate
         Invalidate();
     }
 
@@ -447,9 +499,8 @@ sealed class FluentSearchCombo : Control
         };
         _drop.Deactivate += (_, _) => BeginInvoke(new Action(CloseDrop));
         var screen = PointToScreen(new Point(0, Height));
-        _drop.Width = Math.Max(Width, 280);
+        _drop.Width = Math.Max(Width, LogicalToDeviceUnits(280));
         _drop.Location = screen;
-        // unterhalb halten
         var wa = Screen.FromControl(this).WorkingArea;
         if (_drop.Bottom > wa.Bottom) _drop.Top = PointToScreen(Point.Empty).Y - _drop.Height;
         if (_drop.Right > wa.Right) _drop.Left = wa.Right - _drop.Width;
@@ -471,24 +522,23 @@ sealed class FluentSearchCombo : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        using (var pb = new SolidBrush(Parent?.BackColor ?? _th.Bg))
-            g.FillRectangle(pb, ClientRectangle);
-        var r = new Rectangle(1, 1, Width - 3, Height - 3);
-        int rad = Math.Max(6, r.Height / 4);
+        FluentDraw.Prepare(g);
+        FluentDraw.FillParentBg(g, this);
+
+        float penW = (_focused || _open) ? FluentDraw.Ui(this, 1.8f) : FluentDraw.Ui(this, 1f);
+        var r = FluentDraw.ContentBounds(ClientRectangle, penW);
+        float rad = Math.Max(FluentDraw.Ui(this, 6f), r.Height / 4f);
         FluentDraw.FillRound(g, r, rad, _th.InputBg);
         Color border = _focused || _open ? _th.Accent : _hover ? Theme.Blend(_th.Accent, _th.Line, 0.45f) : _th.Line;
-        FluentDraw.StrokeRound(g, r, rad, border, _focused || _open ? 1.8f : 1f);
+        FluentDraw.StrokeRound(g, r, rad, border, penW);
 
-        int arrowW = 22;
-        var textR = new Rectangle(10, 0, Width - arrowW - 14, Height);
+        int arrowW = LogicalToDeviceUnits(22);
+        int padL = LogicalToDeviceUnits(10);
+        var textR = new Rectangle(padL, 0, Width - arrowW - padL - LogicalToDeviceUnits(4), Height);
         TextRenderer.DrawText(g, _display, Font, textR, _th.Text,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        // Chevron
-        using var font = new Font(FluentIcons.FontFamily, 9f);
-        TextRenderer.DrawText(g, FluentIcons.ChevronDown, font, new Rectangle(Width - arrowW - 2, 0, arrowW, Height), _th.Muted,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        using var font = new Font(FluentIcons.FontFamily, Math.Max(8f, 9f * FluentDraw.DpiScale(this)));
+        TextRenderer.DrawText(g, FluentIcons.ChevronDown, font, new Rectangle(Width - arrowW - LogicalToDeviceUnits(2), 0, arrowW, Height), _th.Muted,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
