@@ -60,11 +60,18 @@ sealed class FluentButton : Control, IButtonControl
         _th = th;
         _primary = primary;
         Text = text;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
         TabStop = true;
         Cursor = Cursors.Hand;
         Size = new Size(100, 32);
         Font = new Font("Segoe UI Semibold", 9.5f);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
+        e.Graphics.FillRectangle(b, ClientRectangle);
     }
 
     public void NotifyDefault(bool value) { }
@@ -91,9 +98,12 @@ sealed class FluentButton : Control, IButtonControl
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        int rad = Math.Max(6, Height / 4);
+        using (var pb = new SolidBrush(Parent?.BackColor ?? _th.Bg))
+            g.FillRectangle(pb, ClientRectangle);
+        var r = new Rectangle(1, 1, Width - 3, Height - 3);
+        int rad = Math.Max(6, r.Height / 4);
         Color bg, fg, border;
         if (_primary)
         {
@@ -356,11 +366,18 @@ sealed class FluentSearchCombo : Control
     public FluentSearchCombo(Theme th)
     {
         _th = th;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
         TabStop = true;
         Cursor = Cursors.Hand;
         Font = new Font("Segoe UI", 9.5f);
         Height = 34;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
+        e.Graphics.FillRectangle(b, ClientRectangle);
     }
 
     public void SetItems(IEnumerable<(long? Id, string Title)> items, long? selectedId)
@@ -455,9 +472,12 @@ sealed class FluentSearchCombo : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        int rad = Math.Max(6, Height / 4);
+        using (var pb = new SolidBrush(Parent?.BackColor ?? _th.Bg))
+            g.FillRectangle(pb, ClientRectangle);
+        var r = new Rectangle(1, 1, Width - 3, Height - 3);
+        int rad = Math.Max(6, r.Height / 4);
         FluentDraw.FillRound(g, r, rad, _th.InputBg);
         Color border = _focused || _open ? _th.Accent : _hover ? Theme.Blend(_th.Accent, _th.Line, 0.45f) : _th.Line;
         FluentDraw.StrokeRound(g, r, rad, border, _focused || _open ? 1.8f : 1f);
