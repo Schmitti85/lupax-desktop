@@ -281,32 +281,66 @@ public class LupaxApi
 
     // ------------------------------------------------------------ Stempeln
 
-    /// <summary>Request-Body für „Kommen“, wie der Dialog „Arbeit starten“ der Web-App (undefined-Felder entfallen wie bei JSON.stringify).</summary>
+    /// <summary>Request-Body für „Kommen“, wie WorkScheduleService.create() der Web-App (undefined-Felder entfallen).</summary>
     /// <remarks>
-    /// Mit Startzeit (vergessen einzustempeln): wie die Web-App im Dialog „Arbeit starten“ mit geänderter Uhrzeit –
-    /// WorkScheduleService.create(): date = be(start) (gewählte Startzeit), date_ref = be(dateRef) (Zeitpunkt des Dialogs, also jetzt).
+    /// date = Startzeit, date_ref = Dialog-Zeitpunkt (jetzt). entry.type = "working";
+    /// optional entry.project = Projekt-ID (wie SearchProject / autofill-with-first-dispo).
     /// </remarks>
-    public static JsonObject ClockInBody(Organization org, DateTimeOffset now, DateTimeOffset? start = null)
+    public static JsonObject ClockInBody(Organization org, DateTimeOffset now, DateTimeOffset? start = null, long? projectId = null)
     {
+        var entry = new JsonObject { ["type"] = "working" };
+        if (projectId is long pid) entry["project"] = pid;
         var body = new JsonObject
         {
             ["verify"] = "app",
             ["date"] = Format.LupaxDate(start ?? now),
             ["date_ref"] = Format.LupaxDate(now),
             ["comment"] = "",
-            ["entry"] = new JsonObject { ["type"] = "working" },
+            ["entry"] = entry,
         };
         if (org.HasCompany) body["company"] = org.Company?.DeepClone();
         return body;
     }
 
-    public async Task<DateTimeOffset> ClockIn(CancellationToken ct = default, DateTimeOffset? start = null)
+    public async Task<DateTimeOffset> ClockIn(CancellationToken ct = default, DateTimeOffset? start = null, long? projectId = null)
     {
         var acc = await GetAccount(ct).ConfigureAwait(false);
         var org = await ResolveOrg(acc, ct).ConfigureAwait(false);
         var now = Js.Now();
-        await Api("POST", "/v1/organizations/" + Uri.EscapeDataString(org.Id) + "/work-schedule", ClockInBody(org, now, start), ct).ConfigureAwait(false);
+        await Api("POST", "/v1/organizations/" + Uri.EscapeDataString(org.Id) + "/work-schedule", ClockInBody(org, now, start, projectId), ct).ConfigureAwait(false);
         return start ?? now;
+    }
+
+    /// <summary>
+    /// Projekte für „Arbeit starten“: GET …/staffs/current/projects/date/{YYYY-MM-DD}
+    /// wie SearchProject.getGroupedProjects (Web-App).
+    /// </summary>
+    public async Task<IReadOnlyList<ProjectOption>> FetchClockInProjects(DateTimeOffset forDate, CancellationToken ct = default)
+    {
+        var acc = await GetAccount(ct).ConfigureAwait(false);
+        var org = await ResolveOrg(acc, ct).ConfigureAwait(false);
+        return await FetchClockInProjects(org.Id, forDate, ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ProjectOption>> FetchClockInProjects(string orgId, DateTimeOffset forDate, CancellationToken ct = default)
+    {
+        var day = forDate.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var path = "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/staffs/current/projects/date/" + Uri.EscapeDataString(day);
+        JsonNode? data;
+        try { data = await Api("GET", path, null, ct).ConfigureAwait(false); }
+        catch (LupaxException e) when (e.Status == 404) { return Array.Empty<ProjectOption>(); }
+        return ProjectOption.ParseGroups(data);
+    }
+
+    /// <summary>Wie autofill-with-first-dispo: erstes Projekt aus Gruppe type=dispos, sortiert nach Nähe von date_start zu jetzt.</summary>
+    public static long? PreferDispoProjectId(IReadOnlyList<ProjectOption> projects, DateTimeOffset now)
+    {
+        var dispos = projects.Where(p => p.FromDispo).ToList();
+        if (dispos.Count == 0) return null;
+        return dispos
+            .OrderBy(p => Math.Abs(((p.DateStart ?? now) - now).TotalMilliseconds))
+            .Select(p => (long?)p.Id)
+            .FirstOrDefault();
     }
 
     /// <summary>Startzeit prüfen: heute, ab 00:00, nicht in der Zukunft. Liefert null oder eine Fehlermeldung.</summary>
@@ -319,8 +353,8 @@ public class LupaxApi
         return null;
     }
 
-    /// <summary>Kommen mit gewählter Startzeit (nur wenn ausgestempelt; stempelt nie aus).</summary>
-    public async Task<ToggleResult> ClockInAt(DateTimeOffset start, CancellationToken ct = default)
+    /// <summary>Kommen mit gewählter Startzeit und optionalem Projekt (nur wenn ausgestempelt; stempelt nie aus).</summary>
+    public async Task<ToggleResult> ClockInAt(DateTimeOffset start, long? projectId = null, CancellationToken ct = default)
     {
         start = Format.TruncMinute(start);
         try
@@ -330,7 +364,7 @@ public class LupaxApi
             var before = await FetchStatus(ct).ConfigureAwait(false);
             if (before.StampedIn)
                 return new ToggleResult { Ok = false, Message = "Bereits eingestempelt" + (before.DateIn != null ? " seit " + Format.Hm(before.DateIn.Value) : ""), Status = before };
-            var at = await ClockIn(ct, start).ConfigureAwait(false);
+            var at = await ClockIn(ct, start, projectId).ConfigureAwait(false);
             StampStatus? status = null;
             try { status = await FetchStatus(ct).ConfigureAwait(false); } catch (LupaxException) { }
             return new ToggleResult { Ok = true, Message = "Gekommen um " + Format.Hm(at), Status = status };

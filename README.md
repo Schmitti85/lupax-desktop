@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.5.1**
+**Version 1.6.0**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -19,8 +19,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Beim Darüberfahren zeigt der Tooltip den Stand, z. B. „Lupax · Eingestempelt seit 08:05 · 3:12 h · 3:12 h von 8:00 h“.
 - **Linksklick** auf das Symbol öffnet oder schließt das Mini-Fenster.
 - **Rechtsklick** öffnet das Menü:
-  - Kommen/Gehen
-  - Kommen mit Startzeit … (nur ausgestempelt)
+  - Kommen (öffnet Dialog „Arbeit starten“) / Gehen
   - Pause starten bzw. Pause beenden (nur eingestempelt)
   - Fenster anzeigen
   - Immer im Vordergrund
@@ -33,18 +32,15 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Automatisch nach Updates suchen (an/aus)
   - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
   - Akzentfarbe (Presets, Windows-Akzent oder eigene Farbe; darunter Glas-Design Ein/Aus und Intensität)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.5.1“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.6.0“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
   - Große, sekündlich laufende Arbeitszeit (h:mm:ss, ohne Pausen). Während einer Pause bleibt sie stehen und wird gelb.
   - Schlanker Tagesfortschritt darunter (Soll aus API oder Einstellung); Tooltip „x:xx h von y:yy h“, ab 100 % Überstundenfarbe.
-  - Großer Button **Kommen** (grün, volle Breite). Eingestempelt teilt sich die Zeile: **Gehen** (rot, 2/3) und **Pause** (1/3). Während einer Pause heißt der kleine Button **Weiter** (orange) und beendet die Pause. Ein Klick reicht. Während einer Anfrage sind beide Buttons gesperrt.
-  - **Vergessen einzustempeln?** Ausgestempelt sitzt rechts neben „Kommen“ ein kleiner Uhr-Button. Gleiches gibt es im Rechtsklick-Menü als „Kommen mit Startzeit …“.
-    - Beides öffnet den Dialog „Startzeit wählen“ mit Stunde und Minute. Vorgegeben ist die aktuelle Zeit, auf 5 Minuten abgerundet. Das Datum ist immer heute.
-    - Die Startzeit darf nicht in der Zukunft liegen. Mit „Einstempeln“ wird ab dieser Uhrzeit eingestempelt.
-    - Die App schickt dieselbe Anfrage wie die Lupax-Web-App im Dialog „Arbeit starten“ mit geänderter Uhrzeit: `date` = gewählte Startzeit, `date_ref` = jetzt.
-    - Der normale „Kommen“-Klick stempelt weiterhin sofort mit der aktuellen Zeit.
+  - Großer Button **Kommen** (grün, volle Breite) öffnet den Dialog **Arbeit starten** (wie in Lupax): Startzeit (heute, nicht in der Zukunft, vorgefüllt mit jetzt) und optional **Projekt** (Vorschlag aus Dispositionen, oder „Kein Projekt“). **Starten**/Enter stempelt; Esc bricht ab. Ohne Projekte in der Organisation entfällt das Projektfeld.
+  - Eingestempelt teilt sich die Zeile: **Gehen** (rot, 2/3) und **Pause** (1/3). Während einer Pause heißt der kleine Button **Weiter** (orange). Gehen und Pause bleiben Ein-Klick. Während einer Anfrage sind die Buttons gesperrt.
+  - Request wie die Web-App: `date` = Startzeit, `date_ref` = jetzt, `entry.type` = `working`, optional `entry.project`.
   - **Hinweise und Fehler** (z. B. „Pause läuft erst seit weniger als einer Minute – bitte kurz warten“, „Bereits eingestempelt“, Verbindungsfehler) erscheinen als kleines Popup mit vollständigem Text und „OK“ (Enter/Esc schließen).
     - Das Popup liegt über dem Mini-Fenster, ist dieses ausgeblendet, unten rechts beim Tray. Das Mini-Fenster bleibt dabei offen.
     - Erfolgsmeldungen („Gekommen um …“, „Pause seit …“) kommen weiter als Tray-Sprechblase.

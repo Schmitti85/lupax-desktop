@@ -102,6 +102,46 @@ public class Organization
     public override string ToString() => string.IsNullOrEmpty(Title) ? "Organisation " + Id : Title;
 }
 
+/// <summary>Projekt-Option für den Dialog „Arbeit starten“ (Web-App SearchProject).</summary>
+public class ProjectOption
+{
+    public long Id { get; set; }
+    public string Title { get; set; } = "";
+    public DateTimeOffset? DateStart { get; set; }
+    /// <summary>Aus Gruppe type=dispos (Dispositionen) – für Autofill.</summary>
+    public bool FromDispo { get; set; }
+    public override string ToString() => string.IsNullOrEmpty(Title) ? "Projekt " + Id : Title;
+
+    public static IReadOnlyList<ProjectOption> ParseGroups(JsonNode? data)
+    {
+        var list = new List<ProjectOption>();
+        if (data is not JsonArray groups) return list;
+        foreach (var g in groups)
+        {
+            if (g is not JsonObject go) continue;
+            bool dispo = string.Equals(Js.Str(Js.Get(go, "type")), "dispos", StringComparison.OrdinalIgnoreCase);
+            if (Js.Get(go, "projects") is not JsonArray projects) continue;
+            foreach (var p in projects)
+            {
+                if (p is not JsonObject po) continue;
+                var idN = Js.Get(po, "id");
+                if (idN == null) continue;
+                long id = idN is JsonValue jv && jv.TryGetValue<long>(out var lid) ? lid
+                    : long.TryParse(Js.Str(idN), out var pid) ? pid : 0;
+                if (id == 0) continue;
+                list.Add(new ProjectOption
+                {
+                    Id = id,
+                    Title = Js.Str(Js.Get(po, "title")),
+                    DateStart = Js.ToDate(Js.Get(po, "date_start")),
+                    FromDispo = dispo,
+                });
+            }
+        }
+        return list;
+    }
+}
+
 /// <summary>Zustand für die Anzeige, wie loadState() im Widget.</summary>
 public class AppState
 {

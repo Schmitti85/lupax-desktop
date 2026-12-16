@@ -145,12 +145,20 @@ public class LupaxService
         return r;
     });
 
-    /// <summary>Kommen mit Startzeit (vergessen einzustempeln).</summary>
-    public Task<ToggleResult> ClockInAt(DateTimeOffset start) => Locked(async () =>
+    /// <summary>Projekte für den Kommen-Dialog (wie SearchProject der Web-App).</summary>
+    public Task<IReadOnlyList<ProjectOption>> FetchClockInProjects(DateTimeOffset forDate) => Locked(async () =>
+    {
+        var api = _api;
+        if (api == null) return Array.Empty<ProjectOption>();
+        return await api.FetchClockInProjects(forDate).ConfigureAwait(false);
+    });
+
+    /// <summary>Kommen mit Startzeit und optionalem Projekt.</summary>
+    public Task<ToggleResult> ClockInAt(DateTimeOffset start, long? projectId = null) => Locked(async () =>
     {
         var api = _api;
         if (api == null) return new ToggleResult { Ok = false, Message = "Bitte zuerst anmelden." };
-        var r = await api.ClockInAt(start).ConfigureAwait(false);
+        var r = await api.ClockInAt(start, projectId).ConfigureAwait(false);
         if (r.Status != null) { Store.Cache.Status = r.Status; Store.Cache.SavedAt = Js.NowMs; }
         if (r.Ok) PatchCurrentWeekAfterStamp(r.Status);
         Store.SaveCache();

@@ -92,4 +92,51 @@ public class StartTimeTests
         Assert.Equal("""{"verify":"app","date":"2026-12-15T08:30:00+01:00","date_ref":"2026-12-15T10:07:30+01:00","comment":"","entry":{"type":"working"},"company":5}""",
             LupaxApi.ClockInBody(org, now, new DateTimeOffset(2026, 12, 15, 8, 30, 0, TimeSpan.FromHours(1))).ToJsonString(Relaxed));
     }
+
+    [Fact]
+    public void ClockInBody_WithProject_MatchesWebApp()
+    {
+        var org = new Organization { Id = "20", HasCompany = true, Company = 5 };
+        var now = new DateTimeOffset(2026, 12, 15, 10, 7, 30, TimeSpan.FromHours(1));
+        var start = new DateTimeOffset(2026, 12, 15, 8, 30, 0, TimeSpan.FromHours(1));
+        Assert.Equal("""{"verify":"app","date":"2026-12-15T08:30:00+01:00","date_ref":"2026-12-15T10:07:30+01:00","comment":"","entry":{"type":"working","project":501},"company":5}""",
+            LupaxApi.ClockInBody(org, now, start, 501).ToJsonString(Relaxed));
+    }
+
+    [Fact]
+    public async Task ClockInAt_WithProject_SendsEntryProject()
+    {
+        M.Reset();
+        var now = DateTimeOffset.Now;
+        var start = StartToday(now);
+        var r = await NewApi().ClockInAt(start, 501);
+        Assert.True(r.Ok, r.Message);
+        var post = M.Log().Single(x => (string)x!["method"]! == "POST" && ((string)x["path"]!).EndsWith("/work-schedule"))!;
+        var body = post["body"]!.AsObject();
+        Assert.Equal(501, (long)body["entry"]!["project"]!);
+        Assert.Equal("working", (string)body["entry"]!["type"]!);
+        Assert.Equal(Format.LupaxDate(start), (string)body["date"]!);
+    }
+
+    [Fact]
+    public async Task FetchClockInProjects_And_PreferDispo()
+    {
+        M.Reset();
+        var projects = await NewApi().FetchClockInProjects(DateTimeOffset.Now);
+        Assert.Contains(projects, p => p.Id == 501 && p.FromDispo);
+        Assert.Contains(projects, p => p.Id == 601 && !p.FromDispo);
+        var pref = LupaxApi.PreferDispoProjectId(projects, DateTimeOffset.Now);
+        Assert.True(pref is 501 or 502);
+        var get = M.Log().Single(x => (string)x!["method"]! == "GET" && ((string)x["path"]!).Contains("/staffs/current/projects/date/"));
+        Assert.Contains("/v1/organizations/20/staffs/current/projects/date/", (string)get!["path"]!);
+    }
+
+    [Fact]
+    public async Task FetchClockInProjects_Empty_WhenNone()
+    {
+        M.Reset(new JsonObject { ["projectGroups"] = new JsonArray() });
+        var projects = await NewApi().FetchClockInProjects(DateTimeOffset.Now);
+        Assert.Empty(projects);
+        Assert.Null(LupaxApi.PreferDispoProjectId(projects, DateTimeOffset.Now));
+    }
 }

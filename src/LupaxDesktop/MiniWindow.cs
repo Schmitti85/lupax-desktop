@@ -17,7 +17,7 @@ sealed class MiniWindow : Form
     /// <summary>Breite der fünf Kopf-Buttons (Kompakt, Theme, Akzent, Pin, Close) inkl. Abstände.</summary>
     const int HeaderBtnsW = 126;
 
-    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Progress }
+    enum Hit { None, Msg, Status, Title, Toggle, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Progress }
 
     readonly TrayApp _app;
     readonly Dictionary<Hit, Rectangle> _hits = new();
@@ -395,7 +395,6 @@ sealed class MiniWindow : Form
         Hit.Status => false,
         Hit.Title => false,
         Hit.Break => !_app.Busy && _app.State.Status?.StampedIn == true && !_app.NeedsSetup,
-        Hit.StartAt => !_app.Busy && _app.State.Status?.StampedIn != true && !_app.NeedsSetup,
         Hit.Prev => !_app.CompactMode && _app.WeekOffset > -Format.MaxBackWeeks,
         Hit.Next => !_app.CompactMode && _app.WeekOffset < 0,
         Hit.Today => !_app.CompactMode && _app.WeekOffset != 0,
@@ -432,7 +431,6 @@ sealed class MiniWindow : Form
         Hit.Status => _statusFull,
         Hit.Title => _titleFull,
         Hit.Progress => _progressTip,
-        Hit.StartAt => _app.State.Status?.StampedIn != true ? "Kommen mit Startzeit … (falls du vergessen hast einzustempeln)" : null,
         Hit.Break => _app.State.Status?.StampedIn == true ? (_app.State.Status.OnBreak ? "Pause beenden und weiterarbeiten" : "Pause starten") : null,
         Hit.Prev => "Vorherige Woche (←)",
         Hit.Next => _app.WeekOffset < 0 ? "Nächste Woche (→)" : null,
@@ -442,7 +440,7 @@ sealed class MiniWindow : Form
 
     Color BtnFill(Hit hit, Color baseColor)
     {
-        if (_app.Busy && hit is Hit.Toggle or Hit.Break or Hit.StartAt) return Color.FromArgb(150, baseColor);
+        if (_app.Busy && hit is Hit.Toggle or Hit.Break) return Color.FromArgb(150, baseColor);
         if (_down == hit) return Theme.Blend(baseColor, Color.Black, 0.18f);
         if (_hover == hit) return ControlPaint.Light(baseColor, 0.12f);
         return baseColor;
@@ -520,7 +518,6 @@ sealed class MiniWindow : Form
             case Hit.Toggle: _ = _app.ToggleAsync(); break;
             case Hit.Msg: if (_msgFull != null) _app.ShowHint(_msgFull, _msgWarn); break;
             case Hit.Break: _ = _app.ToggleBreakAsync(); break;
-            case Hit.StartAt: _ = _app.ClockInWithStartAsync(); break;
             case Hit.Prev: _app.PrevWeek(); break;
             case Hit.Next: _app.NextWeek(); break;
             case Hit.Today: _app.TodayWeek(); break;
@@ -713,31 +710,20 @@ sealed class MiniWindow : Form
         }
         y += 6;
 
-        // ---- Großer Button: ausgestempelt „Kommen“ (grün, volle Breite);
+        // ---- Großer Button: ausgestempelt „Kommen“ (grün, volle Breite → öffnet Dialog);
         //      eingestempelt „Gehen“ (rot, 2/3) + „Pause“ bzw. während der Pause „Weiter“ (orange, 1/3)
         {
             var full = R(Pad, y, W - 2 * Pad, 48);
             bool split = stampedIn && !_app.NeedsSetup;
-            bool clockBtn = !stampedIn && !_app.NeedsSetup;   // ausgestempelt: kleiner Uhr-Button rechts neben „Kommen“
             int gap = 8;
             int inner = W - 2 * Pad - gap;
-            int mainW = split ? (int)Math.Round(inner * 2.0 / 3.0) : clockBtn ? W - 2 * Pad - gap - 48 : W - 2 * Pad;
-            var main = split || clockBtn ? R(Pad, y, mainW, 48) : full;
-            var startAt = R(W - Pad - 48, y, 48, 48);
+            int mainW = split ? (int)Math.Round(inner * 2.0 / 3.0) : W - 2 * Pad;
+            var main = split ? R(Pad, y, mainW, 48) : full;
             var brk = R(Pad + mainW + gap, y, W - 2 * Pad - mainW - gap, 48);
             if (g != null)
             {
                 _hits[Hit.Toggle] = main;
                 if (split) _hits[Hit.Break] = brk; else _hits.Remove(Hit.Break);
-                if (clockBtn) _hits[Hit.StartAt] = startAt; else _hits.Remove(Hit.StartAt);
-                if (clockBtn)
-                {
-                    Color cb = BtnFill(Hit.StartAt, th.Dark ? ColorTranslator.FromHtml("#475569") : ColorTranslator.FromHtml("#64748b"));
-                    using (var b3 = new SolidBrush(cb))
-                    using (var p3 = RoundRect(startAt, S(12)))
-                        g.FillPath(b3, p3);
-                    Txt(FluentIcons.Clock, _fClock, startAt, th.BtnText, TfCenter);
-                }
 
                 Color bgBase = _app.NeedsSetup ? th.Accent : stampedIn ? th.Stop : th.Go;
                 Color bg = BtnFill(Hit.Toggle, bgBase);

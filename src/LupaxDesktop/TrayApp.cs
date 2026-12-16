@@ -20,7 +20,7 @@ sealed class TrayApp : ApplicationContext
     readonly List<ToolStripMenuItem> _miAccentPresets = new();
     readonly ToolStripMenuItem _miTarget;
     AccentPickerPopup? _openAccentPopup;
-    readonly ToolStripMenuItem _miBreak, _miStartAt;
+    readonly ToolStripMenuItem _miBreak;
     readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miCompact, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
     readonly RegisteredWaitHandle? _showWait;
     readonly List<ToolStripMenuItem> _miTargetPresets = new();
@@ -72,7 +72,6 @@ sealed class TrayApp : ApplicationContext
         _menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
         _miToggle = new ToolStripMenuItem("Kommen", null, (_, _) => _ = ToggleAsync()) { Font = new Font(SystemFonts.MenuFont ?? Control.DefaultFont, FontStyle.Bold) };
         _miBreak = new ToolStripMenuItem("Pause starten", null, (_, _) => _ = ToggleBreakAsync());
-        _miStartAt = new ToolStripMenuItem("Kommen mit Startzeit …", null, (_, _) => _ = ClockInWithStartAsync());
         _miShow = new ToolStripMenuItem("Fenster anzeigen", null, (_, _) => ShowWindow());
         _miTop = new ToolStripMenuItem("Immer im Vordergrund", null, (_, _) => SetAlwaysOnTop(!AlwaysOnTop));
         _miCompact = new ToolStripMenuItem("Kompaktmodus", null, (_, _) => SetCompactMode(!CompactMode));
@@ -119,7 +118,7 @@ sealed class TrayApp : ApplicationContext
         if (_miTarget.DropDown is ToolStripDropDownMenu targetDd) { targetDd.ShowImageMargin = false; targetDd.ShowCheckMargin = true; }
         _menu.Items.AddRange(new ToolStripItem[]
         {
-            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miAccent, _miTarget, new ToolStripSeparator(),
+            _miToggle, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miAccent, _miTarget, new ToolStripSeparator(),
             _miOrg, _miCreds, new ToolStripSeparator(), _miRefresh, _miAutoUpdate, _miVersion, new ToolStripSeparator(), _miExit,
         });
         _menu.Opening += (_, _) => UpdateMenu();
@@ -283,10 +282,21 @@ sealed class TrayApp : ApplicationContext
 
     // ------------------------------------------------------------ Kommen / Gehen
 
+    bool _startDialogOpen;
+
+    /// <summary>
+    /// Kommen: Dialog „Arbeit starten“ (Zeit + Projekt). Gehen: ein Klick.
+    /// </summary>
     public async Task ToggleAsync()
     {
         if (Busy) return;
         if (!_svc.HasCredentials) { OpenLogin(null); return; }
+        if (State.Status?.StampedIn != true)
+        {
+            await ClockInWithDialogAsync();
+            return;
+        }
+
         Busy = true;
         BusyKind = "toggle";
         UpdateTray();
@@ -300,12 +310,11 @@ sealed class TrayApp : ApplicationContext
             {
                 SetFlash(r.Message, false);
                 _tray.ShowBalloonTip(4000, "Lupax", r.Message, ToolTipIcon.Info);
-                // Sofort gepatchte Woche anzeigen (seit … → HH:mm–HH:mm), dann im Hintergrund neu laden.
                 WeekOffset = 0;
                 Week = _svc.CachedWeek(0) ?? Week;
                 WeekFromCache = Week != null;
             }
-            else if (!r.AuthFailed) hint = r.Message;   // Hinweise/Fehler als Popup statt abgeschnitten in der Statuszeile
+            else if (!r.AuthFailed) hint = r.Message;
             if (r.AuthFailed) PromptLoginAfterAuthFailure();
             WeekOffset = 0;
         }
@@ -322,23 +331,34 @@ sealed class TrayApp : ApplicationContext
         await refresh;
     }
 
-    bool _startDialogOpen;
-
-    /// <summary>„Kommen mit Startzeit …“: Dialog, dann Einstempeln mit der gewählten Uhrzeit.</summary>
-    public async Task ClockInWithStartAsync()
+    /// <summary>Dialog wie Lupax „Arbeit starten“, dann POST work-schedule.</summary>
+    async Task ClockInWithDialogAsync()
     {
         if (Busy || _startDialogOpen) return;
-        if (!_svc.HasCredentials) { OpenLogin(null); return; }
         if (State.Status?.StampedIn == true) return;
-        DateTimeOffset? start;
         _startDialogOpen = true;
+        DateTimeOffset? start = null;
+        long? projectId = null;
         try
         {
-            using var dlg = new StartTimeDialog(CurrentTheme);
-            start = WithWindowHeld(() => dlg.ShowDialog(_win.Visible ? _win : null)) == DialogResult.OK ? dlg.SelectedStart : null;
+            IReadOnlyList<ProjectOption> projects = Array.Empty<ProjectOption>();
+            long? preferred = null;
+            try
+            {
+                projects = await _svc.FetchClockInProjects(DateTimeOffset.Now);
+                preferred = LupaxApi.PreferDispoProjectId(projects, DateTimeOffset.Now);
+            }
+            catch (Exception ex) { Log.Error(ex); }
+
+            using var dlg = new StartWorkDialog(CurrentTheme, projects, preferred);
+            if (WithWindowHeld(() => dlg.ShowDialog(_win.Visible ? _win : null)) != DialogResult.OK)
+                return;
+            start = dlg.SelectedStart;
+            projectId = dlg.SelectedProjectId;
         }
         finally { _startDialogOpen = false; }
         if (start == null) return;
+
         Busy = true;
         BusyKind = "toggle";
         UpdateTray();
@@ -346,7 +366,7 @@ sealed class TrayApp : ApplicationContext
         string? hint = null;
         try
         {
-            var r = await _svc.ClockInAt(start.Value);
+            var r = await _svc.ClockInAt(start.Value, projectId);
             if (r.Status != null) State = SnapshotState(r.Status, State.Overtime, Js.NowMs);
             if (r.Ok)
             {
@@ -356,7 +376,7 @@ sealed class TrayApp : ApplicationContext
                 Week = _svc.CachedWeek(0) ?? Week;
                 WeekFromCache = Week != null;
             }
-            else if (!r.AuthFailed) hint = r.Message;   // Hinweise/Fehler als Popup statt abgeschnitten in der Statuszeile
+            else if (!r.AuthFailed) hint = r.Message;
             if (r.AuthFailed) PromptLoginAfterAuthFailure();
             WeekOffset = 0;
         }
@@ -586,8 +606,6 @@ sealed class TrayApp : ApplicationContext
         _miBreak.Visible = stampedIn && !NeedsSetup;
         _miBreak.Text = State.Status?.OnBreak == true ? "Pause beenden" : "Pause starten";
         _miBreak.Enabled = !Busy;
-        _miStartAt.Visible = !stampedIn && !NeedsSetup;
-        _miStartAt.Enabled = !Busy;
         _miShow.Text = _win.Visible ? "Fenster ausblenden" : "Fenster anzeigen";
         _miTop.Checked = AlwaysOnTop;
         _miCompact.Checked = CompactMode;

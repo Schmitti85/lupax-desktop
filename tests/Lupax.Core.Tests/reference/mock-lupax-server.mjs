@@ -14,6 +14,11 @@ export const state = {
   // Monatsübersicht: Liste von Buchungen {id, day, in:'HH:MM', out:'HH:MM'|null, break, date_in?, date_out?} im aktuellen Monat,
   // oder ein fertiges Antwort-JSON (monthRaw), oder Fehlercode monthStatus.
   monthEntries: null, monthRaw: null, monthStatus: 0, monthExtraOrgas: null,
+  // Projektgruppen wie GET …/staffs/current/projects/date|title/… (SearchProject)
+  projectGroups: [
+    { type: 'dispos', projects: [{ id: 501, title: 'Dispo-Alpha', date_start: null }, { id: 502, title: 'Dispo-Beta', date_start: null }] },
+    { type: 'other', title: 'Weitere', projects: [{ id: 601, title: 'Nebenprojekt' }] },
+  ],
 };
 
 // Standard-Testdaten: Buchungen der aktuellen Woche (Mo–So), mit Datum relativ zu heute.
@@ -109,6 +114,9 @@ const server = http.createServer(async (req, res) => {
     return send(200, null);
   }
   let m;
+  if (req.method === 'GET' && (m = p.match(/^\/v1\/organizations\/(\d+)\/staffs\/current\/projects\/(date|title)\/(.*)$/))) {
+    return send(200, state.projectGroups || []);
+  }
   if (req.method === 'POST' && (m = p.match(/^\/v1\/organizations\/(\d+)\/work-schedule$/))) {
     if (state.current && !state.current.date_out) return send(422, { slug: 'already-open' });
     state.current = { id: state.nextId++, date_in: body.date, date_out: null, break: 0, breaks: [], duration: 0, entries: [], workplace: 0, staff: 103, organization: Number(m[1]) };

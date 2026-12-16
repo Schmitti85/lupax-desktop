@@ -38,7 +38,9 @@ public sealed class MockServer : IDisposable
     { "email":"chris@example.org","password":"geheim123","validTokens":[],"orgs":[{"id":20,"title":"Testfirma","company":5}],
       "account":{"work_schedule_logging_orgas":[{"id":20}],"summary":{"overtime":[{"organization_id":20,"company":{"id":5},"value":3.5}]}},
       "current":null,"currentMode":"null","failLogin":false,"loginResponse":null,"currentStatus":0,
-      "monthEntries":null,"monthRaw":null,"monthStatus":0,"monthExtraOrgas":null,"log":[] }
+      "monthEntries":null,"monthRaw":null,"monthStatus":0,"monthExtraOrgas":null,
+      "projectGroups":[{"type":"dispos","projects":[{"id":501,"title":"Dispo-Alpha"},{"id":502,"title":"Dispo-Beta"}]},{"type":"other","title":"Weitere","projects":[{"id":601,"title":"Nebenprojekt"}]}],
+      "log":[] }
     """)!.AsObject();
 
     public void Reset(JsonObject? patch = null)

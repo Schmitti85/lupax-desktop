@@ -160,16 +160,22 @@ sealed class OrgDialog : Form
     }
 }
 
-/// <summary>„Startzeit wählen“: Kommen mit nachträglicher Startzeit (heute, nicht in der Zukunft).</summary>
-sealed class StartTimeDialog : Form
+/// <summary>
+/// „Arbeit starten“ wie die Lupax-Web-App: Startzeit (heute, nicht Zukunft) + optionales Projekt.
+/// Enter/Starten bestätigt, Esc bricht ab.
+/// </summary>
+sealed class StartWorkDialog : Form
 {
     readonly NumericUpDown _hour, _minute;
-    readonly Label _error;
+    readonly ComboBox _project;
+    readonly Label _error, _projectLabel;
     public DateTimeOffset? SelectedStart { get; private set; }
+    /// <summary>null = Kein Projekt.</summary>
+    public long? SelectedProjectId { get; private set; }
 
-    public StartTimeDialog(Theme theme)
+    public StartWorkDialog(Theme theme, IReadOnlyList<ProjectOption> projects, long? preferredProjectId)
     {
-        Text = "Lupax Desktop – Startzeit wählen";
+        Text = "Lupax Desktop – Arbeit starten";
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9.75f);
@@ -183,36 +189,57 @@ sealed class StartTimeDialog : Form
         Padding = new Padding(16);
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath); } catch { }
 
-        // Standard: jetzt, auf 5 Minuten abgerundet
         var now = DateTime.Now;
-        int defMin = now.Minute / 5 * 5;
-
         var t = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
-        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280));
-        var title = new Label { Text = "Startzeit wählen", AutoSize = true, Font = new Font("Segoe UI Semibold", 12f), Margin = new Padding(0, 0, 0, 6) };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
+        var title = new Label { Text = "Arbeit starten", AutoSize = true, Font = new Font("Segoe UI Semibold", 12f), Margin = new Padding(0, 0, 0, 6) };
         var intro = new Label
         {
-            Text = "Falls du vergessen hast einzustempeln: Wann hast du heute angefangen?\nDatum: heute, " + now.ToString("ddd dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE")),
-            AutoSize = true, MaximumSize = new Size(280, 0), Margin = new Padding(0, 0, 0, 10), Tag = "muted",
+            Text = "Startzeit und optional Projekt – wie in Lupax.\nDatum: heute, " + now.ToString("ddd dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE")),
+            AutoSize = true, MaximumSize = new Size(300, 0), Margin = new Padding(0, 0, 0, 10), Tag = "muted",
         };
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
+        var timeLabel = new Label { Text = "Beginn", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 8) };
         var big = new Font("Segoe UI Semibold", 14f);
         _hour = new NumericUpDown { Minimum = 0, Maximum = 23, Value = now.Hour, Width = 64, Font = big, TextAlign = HorizontalAlignment.Center, Margin = new Padding(0) };
         var colon = new Label { Text = ":", AutoSize = true, Font = big, Margin = new Padding(4, 2, 4, 0) };
-        _minute = new NumericUpDown { Minimum = 0, Maximum = 59, Value = defMin, Width = 64, Font = big, TextAlign = HorizontalAlignment.Center, Margin = new Padding(0) };
+        _minute = new NumericUpDown { Minimum = 0, Maximum = 59, Value = now.Minute, Width = 64, Font = big, TextAlign = HorizontalAlignment.Center, Margin = new Padding(0) };
         var uhr = new Label { Text = "Uhr", AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
-                foreach (var n in new[] { _hour, _minute }) { n.ValueChanged += (_, _) => CheckStart(false); n.Enter += (_, _) => n.Select(0, n.Text.Length); }
+        foreach (var n in new[] { _hour, _minute }) { n.ValueChanged += (_, _) => CheckStart(false); n.Enter += (_, _) => n.Select(0, n.Text.Length); }
         row.Controls.AddRange(new Control[] { _hour, colon, _minute, uhr });
-        _error = new Label { AutoSize = true, MaximumSize = new Size(280, 0), Tag = "error", Visible = false, Margin = new Padding(0, 0, 0, 6) };
+
+        _projectLabel = new Label { Text = "Projekt", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
+        _project = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 300,
+            Margin = new Padding(0, 0, 0, 8),
+        };
+        _project.Items.Add(new ProjectChoice(null, "Kein Projekt"));
+        int select = 0;
+        for (int i = 0; i < projects.Count; i++)
+        {
+            var p = projects[i];
+            _project.Items.Add(new ProjectChoice(p.Id, p.Title));
+            if (preferredProjectId is long pref && p.Id == pref) select = i + 1;
+        }
+        _project.SelectedIndex = select;
+        // Projektzeile ausblenden, wenn die Org keine Projekte hat
+        bool showProject = projects.Count > 0;
+        _projectLabel.Visible = showProject;
+        _project.Visible = showProject;
+
+        _error = new Label { AutoSize = true, MaximumSize = new Size(300, 0), Tag = "error", Visible = false, Margin = new Padding(0, 0, 0, 6) };
 
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
         var cancel = new Button { Text = "Abbrechen", AutoSize = true, DialogResult = DialogResult.Cancel, MinimumSize = new Size(90, 30) };
-        var ok = new Button { Text = "Einstempeln", AutoSize = true, MinimumSize = new Size(100, 30) };
+        var ok = new Button { Text = "Starten", AutoSize = true, MinimumSize = new Size(100, 30) };
         ok.Click += (_, _) => { if (CheckStart(true)) { DialogResult = DialogResult.OK; Close(); } };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(ok);
 
-        foreach (Control c in new Control[] { title, intro, row, _error, buttons }) t.Controls.Add(c);
+        foreach (Control c in new Control[] { title, intro, timeLabel, row, _projectLabel, _project, _error, buttons })
+            t.Controls.Add(c);
         Controls.Add(t);
         AcceptButton = ok;
         CancelButton = cancel;
@@ -225,11 +252,23 @@ sealed class StartTimeDialog : Form
         var today = DateTime.Today;
         var local = today.AddHours((int)_hour.Value).AddMinutes((int)_minute.Value);
         var start = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
-        var err = Lupax.Core.LupaxApi.ValidateStart(start, DateTimeOffset.Now);
+        var err = LupaxApi.ValidateStart(start, DateTimeOffset.Now);
         _error.Text = err ?? "";
         _error.Visible = err != null;
-        if (err == null && final) SelectedStart = start;
+        if (err == null && final)
+        {
+            SelectedStart = start;
+            SelectedProjectId = (_project.SelectedItem as ProjectChoice)?.Id;
+        }
         return err == null;
+    }
+
+    sealed class ProjectChoice
+    {
+        public long? Id { get; }
+        public string Title { get; }
+        public ProjectChoice(long? id, string title) { Id = id; Title = title; }
+        public override string ToString() => Title;
     }
 }
 

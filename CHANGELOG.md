@@ -2,6 +2,11 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.6.0
+- Kommen öffnet den Dialog „Arbeit starten“ (wie Lupax): Startzeit vorgefüllt mit jetzt, optional Projekt (Dispositionen-Autofill bzw. Kein Projekt); Enter/Starten, Esc/Abbrechen.
+- Projektliste wie die Web-App (`GET …/staffs/current/projects/date/…`); gewähltes Projekt im POST als `entry.project`. Ohne Projekte entfällt das Feld.
+- Kleiner Uhr-Button und Menüpunkt „Kommen mit Startzeit …“ entfernt (im Dialog aufgegangen). Gehen und Pause bleiben Ein-Klick.
+
 ## 1.5.1
 - Glas-Design repariert: Client bleibt schwarz/transparent, damit Acrylic den Desktop wirklich unscharf zeigt (kein opaker Grau-Wash mehr); Double-Buffering bei Glas aus; Text per GDI+-AntiAlias.
 - Intensität 100 % deutlich transparenter (hell und dunkel); Karten/Wochenzeilen etwas deckender für Lesbarkeit.
