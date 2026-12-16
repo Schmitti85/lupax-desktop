@@ -2,6 +2,13 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.7.0
+- Tagesdetails per Klick auf einen Wochentag: Zeitstrahl mit Kommen, Pausen und Gehen, Projekt-Chip sowie Summen Zeit / Pause / Gesamt.
+- Pausen im Zeitstrahl bearbeiten, hinzufügen und entfernen (mit Bestätigung); Ende und Kommentar speichern.
+- Arbeitszeit nachtragen für vergangene Tage (Datum, Beginn/Ende, optional Pause, Projekt, Kommentar).
+- Eintrag löschen mit Bestätigungsdialog.
+- Aufpolierte Optik: Fluent-Dropdowns, abgerundete Datums- und Kommentarfelder, klarer Zeitstrahl, hell und dunkel.
+
 ## 1.6.4
 - Akzentfarbe-Popup: Schließen-Symbol ✕ oben rechts; zusätzlich Esc, erneuter Klick auf das Farbsymbol und Klick ins Mini-Fenster.
 - Farbpunkte glatt abgerundet (ohne eckige Fransen), Hover-/Auswahlring DPI-skaliert.

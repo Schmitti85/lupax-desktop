@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.6.4**
+**Version 1.7.0**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -32,7 +32,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Automatisch nach Updates suchen (an/aus)
   - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
   - Akzentfarbe (Presets, Windows-Akzent oder eigene Farbe)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.6.4“
+  - Versionsanzeige, z. B. „Lupax Desktop v1.7.0“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -51,6 +51,7 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
     - Rechts daneben stehen fest ◀ Heute ▶. Mit den Pfeilen blätterst du, „Heute“ springt zur aktuellen Woche zurück. In der aktuellen Woche ist „Heute“ blass.
     - Du kannst bis zu 52 Wochen zurück, aber nicht in die Zukunft.
     - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
+    - Klick auf einen Tag öffnet die **Arbeitsübersicht** (Zeitstrahl, Pausen, Ende/Kommentar, Löschen). Über „+ Nachtragen“ lässt sich Arbeitszeit für vergangene Tage nachtragen.
   - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung oder über das Tray-Menü. Die Oberkante bleibt stehen; die Höhe animiert sanft (wenn Windows-Animationseffekte an sind).
   - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Akzentfarbe, Anheften und Schließen. Der Status neben „LUPAX“ wird bei Platzmangel mit „…“ gekürzt.
   - Unter Windows 11: abgerundete Ecken; Akzentfarbe (Windows oder selbst gewählt) für Primäraktionen, Fortschritt, heutige Zeile und Tray-Ring. Dialog „Arbeit starten“ mit Fluent-Zeitfeld, Projektauswahl und Akzent-Buttons (Hell/Dunkel).
