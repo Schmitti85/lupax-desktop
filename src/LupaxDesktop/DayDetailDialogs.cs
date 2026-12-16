@@ -117,10 +117,15 @@ sealed class DayTimelinePanel : Control
         int contentRight = Width - S(8);
         int textLeft = left + S(4);
 
-        // Vertikale Linie
+        // Vertikale Linie: ~2 px @100 % DPI, höherer Kontrast, durchgehend zwischen den Dots
+        int nodeCount = 2 + e0.Breaks.Count; // Kommen + Pausen + Gehen
         int firstY = y + rowH / 2;
-        int lastY = y + (2 + e0.Breaks.Count - 1) * rowH + rowH / 2;
-        using (var pen = new Pen(_th.Line, Math.Max(1f, Dpi)))
+        int lastY = y + (nodeCount - 1) * rowH + rowH / 2;
+        float lineW = FluentDraw.Ui(this, 2f);
+        Color lineColor = _th.Dark
+            ? Color.FromArgb(148, 163, 184)   // slate-400
+            : Color.FromArgb(100, 116, 139); // slate-500
+        using (var pen = new Pen(lineColor, lineW) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
             g.DrawLine(pen, lineX, firstY, lineX, lastY);
 
         // Kommen
@@ -209,10 +214,11 @@ sealed class DayTimelinePanel : Control
 
     void DrawNode(Graphics g, int cx, int cy, Color color)
     {
-        float r = Math.Max(3.5f, 4.5f * Dpi);
+        // Dot sitzt auf der Linie (kein großer Bg-Halo, der die Linie unterbricht)
+        float r = Math.Max(4f, 5f * Dpi);
         using var b = new SolidBrush(color);
         g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
-        using var pen = new Pen(_th.Bg, Math.Max(1.5f, 2f * Dpi));
+        using var pen = new Pen(_th.Bg, Math.Max(1.25f, 1.5f * Dpi));
         g.DrawEllipse(pen, cx - r, cy - r, r * 2, r * 2);
     }
 
@@ -320,7 +326,7 @@ public sealed class DayDetailDialog : Form
     int _index;
     readonly Label _title, _meta, _entrySub, _error;
     readonly DayTimelinePanel _timeline;
-    readonly TextBox _comment;
+    readonly FluentMultilineEdit _comment;
     readonly FluentTimeEdit _endTime;
     readonly FluentDateEdit _endDate;
     readonly FluentButton _save, _delete, _close, _addPause;
@@ -431,10 +437,9 @@ public sealed class DayDetailDialog : Form
         t.Controls.Add(endRow);
 
         var cLabel = new Label { Text = "Kommentar", AutoSize = true, ForeColor = theme.Text, BackColor = theme.Bg, Margin = new Padding(0, 0, 0, 4) };
-        _comment = new TextBox
+        _comment = new FluentMultilineEdit(theme)
         {
-            Multiline = true, Width = contentW, Height = S(56),
-            BackColor = theme.InputBg, ForeColor = theme.Text, BorderStyle = BorderStyle.FixedSingle,
+            Width = contentW, Height = S(56),
             Margin = new Padding(0, 0, 0, 8),
         };
         t.Controls.Add(cLabel);
@@ -678,7 +683,7 @@ public sealed class NachtragenDialog : Form
 {
     readonly FluentDateEdit _day;
     readonly FluentTimeEdit _start, _end;
-    readonly TextBox _comment;
+    readonly FluentMultilineEdit _comment;
     readonly FluentSearchCombo? _project;
     readonly CheckBox _withPause;
     readonly FluentTimeEdit _pauseStart, _pauseEnd;
@@ -765,10 +770,9 @@ public sealed class NachtragenDialog : Form
         }
 
         t.Controls.Add(new Label { Text = "Kommentar", AutoSize = true, ForeColor = theme.Text, BackColor = theme.Bg, Margin = new Padding(0, 0, 0, 4) });
-        _comment = new TextBox
+        _comment = new FluentMultilineEdit(theme)
         {
-            Multiline = true, Width = contentW, Height = S(48),
-            BackColor = theme.InputBg, ForeColor = theme.Text, BorderStyle = BorderStyle.FixedSingle,
+            Width = contentW, Height = S(48),
             Margin = new Padding(0, 0, 0, 8),
         };
         t.Controls.Add(_comment);

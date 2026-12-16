@@ -867,3 +867,83 @@ sealed class FluentDateEdit : Control
         }
     }
 }
+
+/// <summary>Mehrzeiliges Textfeld mit Fluent-Rahmen (Radius wie Combo/Date, Akzent-Fokus).</summary>
+sealed class FluentMultilineEdit : Control
+{
+    readonly Theme _th;
+    readonly TextBox _inner;
+    bool _focused;
+
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public override string Text
+    {
+        get => _inner.Text;
+        set { _inner.Text = value ?? ""; }
+    }
+
+    public FluentMultilineEdit(Theme th)
+    {
+        _th = th;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+        BackColor = th.Bg;
+        TabStop = false;
+
+        _inner = new TextBox
+        {
+            Multiline = true,
+            BorderStyle = BorderStyle.None,
+            BackColor = th.InputBg,
+            ForeColor = th.Text,
+            Font = new Font("Segoe UI", 9.5f),
+            ScrollBars = ScrollBars.Vertical,
+            AcceptsReturn = true,
+        };
+        _inner.GotFocus += (_, _) => { _focused = true; Invalidate(); };
+        _inner.LostFocus += (_, _) => { _focused = false; Invalidate(); };
+        Controls.Add(_inner);
+        Height = 56;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        LayoutInner();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        LayoutInner();
+    }
+
+    void LayoutInner()
+    {
+        int pad = LogicalToDeviceUnits(10);
+        int top = LogicalToDeviceUnits(8);
+        _inner.SetBounds(pad, top, Math.Max(8, Width - pad * 2), Math.Max(8, Height - top * 2));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        FluentDraw.Prepare(g);
+        FluentDraw.FillParentBg(g, this);
+
+        float penW = _focused ? FluentDraw.Ui(this, 1.6f) : FluentDraw.Ui(this, 1f);
+        var r = FluentDraw.ContentBounds(ClientRectangle, penW);
+        // Gleicher Radius wie FluentSearchCombo / Date (~6–8 logical)
+        float rad = Math.Max(FluentDraw.Ui(this, 6f), Math.Min(r.Height / 4f, FluentDraw.Ui(this, 10f)));
+        FluentDraw.FillRound(g, r, rad, _th.InputBg);
+        Color border = _focused ? _th.Accent : _th.Line;
+        FluentDraw.StrokeRound(g, r, rad, border, penW);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        _inner.Focus();
+    }
+}
