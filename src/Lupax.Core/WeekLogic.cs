@@ -83,6 +83,7 @@ public static class WeekLogic
                     rows.Add(new WeekEntry
                     {
                         Id = e.ContainsKey("id") ? Js.Str(Js.Get(e, "id")) : "undefined",
+                        OrganizationId = Js.Str(Js.Get(o, "orga_id")),
                         DateIn = di.Value,
                         DateOut = dout,
                         NetMs = netMs,
@@ -97,7 +98,7 @@ public static class WeekLogic
         }
         rows = rows.Select((r, i) => (r, i)).OrderBy(x => x.r.DateIn.ToUnixTimeMilliseconds()).ThenBy(x => x.i).Select(x => x.r).ToList();
         var seen = new HashSet<string>();
-        var uniq = rows.Where(r => seen.Add(r.Id + "|" + r.DateIn.ToUnixTimeMilliseconds())).ToList();
+        var uniq = rows.Where(r => seen.Add((r.OrganizationId ?? "") + "|" + r.Id + "|" + r.DateIn.ToUnixTimeMilliseconds())).ToList();
         var weekWorkOk = weekObjs > 0 && uniq.Count == rows.Count;
         return new WeekData
         {
@@ -135,13 +136,13 @@ public static class WeekLogic
         }
         var todayKey = Format.Ymd(now);
         var pastWeek = string.CompareOrdinal(Format.Ymd(sun), todayKey) < 0;
-        var entries = (week?.Rows ?? new List<WeekEntry>()).Select(x => new WeekEntry { Id = x.Id, DateIn = x.DateIn, DateOut = x.DateOut, NetMs = x.NetMs, BreakMs = x.BreakMs }).ToList();
+        var entries = (week?.Rows ?? new List<WeekEntry>()).Select(x => new WeekEntry { Id = x.Id, OrganizationId = x.OrganizationId, DateIn = x.DateIn, DateOut = x.DateOut, NetMs = x.NetMs, BreakMs = x.BreakMs }).ToList();
         // Laufende Buchung ergänzen, falls die Wochenliste sie (noch) nicht enthält.
         if (status != null && status.StampedIn && status.DateIn != null && !entries.Any(x => x.DateOut == null))
         {
             var dk = Format.Ymd(status.DateIn.Value);
             if (string.CompareOrdinal(dk, Format.Ymd(mon)) >= 0 && string.CompareOrdinal(dk, Format.Ymd(sun)) <= 0)
-                entries.Add(new WeekEntry { Id = status.Id, DateIn = status.DateIn.Value, DateOut = null, NetMs = null, BreakMs = null });
+                entries.Add(new WeekEntry { Id = status.Id, OrganizationId = status.Organization, DateIn = status.DateIn.Value, DateOut = null, NetMs = null, BreakMs = null });
         }
         var byDay = entries.GroupBy(e => Format.Ymd(e.DateIn)).ToDictionary(g => g.Key, g => g.ToList());
         var outRows = new List<DayRow>();
@@ -152,7 +153,12 @@ public static class WeekLogic
             var key = Format.Ymd(d);
             var lst = (byDay.TryGetValue(key, out var l) ? l : new List<WeekEntry>()).OrderBy(e => e.DateIn).ToList();
             var label = Format.Weekdays[(int)d.DayOfWeek] + " " + d.Day.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + "." + d.Month.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ".";
-            var row = new DayRow { Label = label, Today = key == todayKey, Future = !pastWeek && string.CompareOrdinal(key, todayKey) > 0, Empty = lst.Count == 0 };
+            var row = new DayRow
+            {
+                Label = label, DayKey = key,
+                Today = key == todayKey, Future = !pastWeek && string.CompareOrdinal(key, todayKey) > 0, Empty = lst.Count == 0,
+                EntryIds = lst.Select(e => e.Id ?? "").Where(id => id.Length > 0).ToList(),
+            };
             if (lst.Count > 0)
             {
                 double net = 0, brk = 0;

@@ -190,6 +190,9 @@ static class FluentIcons
     public const string Stop = "\uE71A";
     public const string Color = "\uE790";      // Farbpalette / Akzent
     public const string Glass = "\uEA86";      // Fog / Glas
+    public const string Calendar = "\uE787";   // Kalender
+    public const string Edit = "\uE70F";       // Stift / Bearbeiten
+    public const string Add = "\uE710";        // Plus
 }
 
 /// <summary>Farben wie im iOS-Widget, hell/dunkel nach Windows-Einstellung „App-Modus“, plus Windows-Akzent.</summary>

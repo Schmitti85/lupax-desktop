@@ -18,6 +18,11 @@ namespace Lupax.Core;
 ///   PATCH /v1/organizations/{org}/work-schedule-break/{id}      -> laufende Pause beenden (vor „Gehen“)
 ///   POST /v1/organizations/{org}/work-schedule-break            -> Pausen-Vorschlag übernehmen (vor „Gehen“)
 ///   GET  /v1/work-schedules?date_from=YYYY-MM-DD&amp;date_to=YYYY-MM-DD -> Wochenübersicht
+///   GET  /v1/organizations/{org}/work-schedule/{id}              -> Buchungsdetail (Web-App)
+///   DELETE /v1/organizations/{org}/work-schedule/{id}            -> Buchung löschen
+///   DELETE /v1/organizations/{org}/work-schedule-break/{id}      -> Pause löschen
+///   POST /v1/work-schedule-entries                               -> Projekt-Eintrag (nicht in 1.7.0 UI)
+///   PATCH /v1/organizations/{org}/work-schedule-entries/{id}     -> Projekt-Eintrag ändern
 /// </summary>
 public class LupaxApi
 {
@@ -611,5 +616,193 @@ public class LupaxApi
             res[o] = WeekLogic.NormalizeWeek(data, orgId, Format.Ymd(mon), Format.Ymd(mon.AddDays(6)), now);
         }
         return res;
+    }
+
+    // ------------------------------------------------------------ Buchungsdetail / Bearbeiten (Web-App WorkScheduleService)
+
+    /// <summary>GET /v1/organizations/{org}/work-schedule/{id}</summary>
+    public async Task<WorkScheduleDetail> FetchWorkSchedule(string orgId, string id, CancellationToken ct = default)
+    {
+        var path = "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/work-schedule/" + Uri.EscapeDataString(id);
+        var data = await Api("GET", path, null, ct).ConfigureAwait(false);
+        return ParseWorkScheduleDetail(data) ?? throw new LupaxException("Buchung nicht gefunden", 404);
+    }
+
+    public static WorkScheduleDetail? ParseWorkScheduleDetail(JsonNode? node)
+    {
+        if (node is JsonObject w0 && Js.Get(w0, "data") is JsonObject inner && !w0.ContainsKey("id")) node = inner;
+        if (node is not JsonObject ws || !Js.Truthy(Js.Get(ws, "id"))) return null;
+        var dateIn = Js.ToDate(Js.Get(ws, "date_in"));
+        if (dateIn == null) return null;
+        var breaks = new List<BreakEntry>();
+        if (Js.Get(ws, "breaks") is JsonArray ba)
+        {
+            foreach (var b in ba)
+            {
+                if (b is not JsonObject bo) continue;
+                var bs = Js.ToDate(Js.Get(bo, "start"));
+                if (bs == null) continue;
+                breaks.Add(new BreakEntry
+                {
+                    Id = Js.Truthy(Js.Get(bo, "id")) ? Js.Str(Js.Get(bo, "id")) : null,
+                    Start = bs.Value,
+                    End = Js.Truthy(Js.Get(bo, "end")) ? Js.ToDate(Js.Get(bo, "end")) : null,
+                });
+            }
+        }
+        breaks = breaks.OrderBy(b => b.Start).ToList();
+        string? projectTitle = null;
+        long? projectId = null;
+        var proj = Js.Get(ws, "project") ?? (Js.Get(ws, "entries") as JsonArray)?.Select(e => Js.Get(e, "project")).FirstOrDefault(p => p != null);
+        if (proj is JsonObject po)
+        {
+            projectTitle = Js.Str(Js.Get(po, "title"));
+            if (Js.Get(po, "id") is JsonValue idv && idv.TryGetValue<long>(out var lid)) projectId = lid;
+            else if (long.TryParse(Js.Str(Js.Get(po, "id")), out var pid)) projectId = pid;
+        }
+        else if (proj is JsonValue pv && pv.TryGetValue<long>(out var onlyId))
+            projectId = onlyId;
+
+        // Kommentar: Buchungs-comment, sonst erster Entry-comment
+        string comment = Js.Str(Js.Get(ws, "comment"));
+        if (string.IsNullOrEmpty(comment) && Js.Get(ws, "entries") is JsonArray ea)
+        {
+            foreach (var e in ea)
+            {
+                var c = Js.Str(Js.Get(e, "comment"));
+                if (!string.IsNullOrEmpty(c)) { comment = c; break; }
+            }
+        }
+
+        return new WorkScheduleDetail
+        {
+            Id = Js.Str(Js.Get(ws, "id")),
+            OrganizationId = Js.Str(Js.Get(ws, "organization")),
+            DateIn = dateIn.Value,
+            DateOut = Js.Truthy(Js.Get(ws, "date_out")) ? Js.ToDate(Js.Get(ws, "date_out")) : null,
+            Comment = comment,
+            ProjectTitle = string.IsNullOrEmpty(projectTitle) ? null : projectTitle,
+            ProjectId = projectId,
+            Breaks = breaks,
+            Raw = ws,
+        };
+    }
+
+    /// <summary>
+    /// Speichern Ende/Kommentar wie Web-App WorkScheduleService.end():
+    /// POST …/work-schedule/{id}/end { verify, date: date_out, comment, entries, workplace }.
+    /// </summary>
+    public async Task SaveWorkScheduleEnd(WorkScheduleDetail detail, DateTimeOffset dateOut, string comment, CancellationToken ct = default)
+    {
+        var ws = detail.Raw ?? throw new LupaxException("Keine Rohdaten für Speichern", 0);
+        var org = detail.OrganizationId;
+        var entriesSrc = (Js.Get(ws, "entries") as JsonArray)?.Select(e => e?.DeepClone()).ToList() ?? new List<JsonNode?>();
+        var ordered = entriesSrc.Select((e, i) => (e, i))
+            .OrderByDescending(x => Js.ToDate(Js.Get(x.e, "start"))?.ToUnixTimeMilliseconds() ?? 0)
+            .ThenBy(x => x.i)
+            .Select(x => x.e).ToList();
+        var outEntries = new JsonArray();
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var t = ordered[i] as JsonObject ?? new JsonObject();
+            var hasEnd = t.TryGetPropertyValue("end", out var endN) && endN != null;
+            if (!hasEnd && i == 0) t["end"] = Format.LupaxDate(dateOut);
+            outEntries.Add(t);
+        }
+        if (outEntries.Count == 0)
+            outEntries.Add(new JsonObject { ["type"] = "working", ["end"] = Format.LupaxDate(dateOut) });
+
+        var body = new JsonObject
+        {
+            ["verify"] = "app",
+            ["date"] = Format.LupaxDate(dateOut),
+            ["comment"] = comment ?? "",
+            ["entries"] = outEntries,
+        };
+        var wp = Js.Get(ws, "workplace");
+        if (Js.Truthy(wp)) body["workplace"] = wp!.DeepClone();
+        var path = "/v1/organizations/" + Uri.EscapeDataString(org) + "/work-schedule/" + Uri.EscapeDataString(detail.Id) + "/end";
+        await Api("POST", path, body, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>DELETE /v1/organizations/{org}/work-schedule/{id}</summary>
+    public async Task DeleteWorkSchedule(string orgId, string id, CancellationToken ct = default)
+    {
+        var path = "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/work-schedule/" + Uri.EscapeDataString(id);
+        await Api("DELETE", path, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>POST …/work-schedule-break – Pause anlegen/ändern (Web: createBreak / Dialog CREATE_BREAK).</summary>
+    public async Task CreateBreak(string orgId, string workScheduleId, DateTimeOffset start, DateTimeOffset? end, CancellationToken ct = default)
+    {
+        var body = new JsonObject
+        {
+            ["organization"] = orgId,
+            ["ws"] = workScheduleId,
+            ["start"] = Format.WebDate(start),
+        };
+        if (end != null) body["end"] = Format.WebDate(end.Value);
+        await Api("POST", "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/work-schedule-break", body, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>PATCH …/work-schedule-break/{id}</summary>
+    public async Task UpdateBreak(string orgId, string breakId, string workScheduleId, DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+    {
+        var body = new JsonObject
+        {
+            ["id"] = breakId,
+            ["organization"] = orgId,
+            ["ws"] = workScheduleId,
+            ["start"] = Format.WebDate(start),
+            ["end"] = Format.WebDate(end),
+        };
+        await Api("PATCH", "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/work-schedule-break/" + Uri.EscapeDataString(breakId), body, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>DELETE …/work-schedule-break/{id}</summary>
+    public async Task DeleteBreak(string orgId, string breakId, CancellationToken ct = default)
+    {
+        await Api("DELETE", "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/work-schedule-break/" + Uri.EscapeDataString(breakId), null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Arbeitszeit nachtragen: Web-App create() nur mit Start, dann Details-Seite für Ende.
+    /// Desktop: create + optional end in einem Schritt (kein Live-Schreiben ohne Credentials).
+    /// </summary>
+    public async Task<WorkScheduleDetail> CreatePastWorkSchedule(
+        string orgId,
+        DateTimeOffset start,
+        DateTimeOffset end,
+        string comment,
+        long? projectId,
+        IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? pauses,
+        JsonNode? company,
+        CancellationToken ct = default)
+    {
+        var entry = new JsonObject { ["type"] = "working" };
+        if (projectId is long pid) entry["project"] = pid;
+        var createBody = new JsonObject
+        {
+            ["verify"] = "app",
+            ["date"] = Format.LupaxDate(start),
+            ["date_ref"] = Format.LupaxDate(Js.Now()),
+            ["comment"] = comment ?? "",
+            ["entry"] = entry,
+        };
+        if (company != null) createBody["company"] = company.DeepClone();
+        var created = await Api("POST", "/v1/organizations/" + Uri.EscapeDataString(orgId) + "/work-schedule", createBody, ct).ConfigureAwait(false);
+        var detail = ParseWorkScheduleDetail(created) ?? throw new LupaxException("Nachtragen: ungültige Antwort", 0);
+        if (string.IsNullOrEmpty(detail.OrganizationId)) detail.OrganizationId = orgId;
+
+        if (pauses != null)
+        {
+            foreach (var p in pauses)
+                await CreateBreak(orgId, detail.Id, p.Start, p.End, ct).ConfigureAwait(false);
+        }
+
+        // Ende setzen (wie Details speichern)
+        detail = await FetchWorkSchedule(orgId, detail.Id, ct).ConfigureAwait(false);
+        await SaveWorkScheduleEnd(detail, end, comment ?? "", ct).ConfigureAwait(false);
+        return await FetchWorkSchedule(orgId, detail.Id, ct).ConfigureAwait(false);
     }
 }

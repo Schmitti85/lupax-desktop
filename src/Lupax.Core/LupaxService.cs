@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Lupax.Core;
 
 /// <summary>
@@ -254,4 +256,61 @@ public class LupaxService
         Store.Cache.Overtime = null;
         Store.SaveCache();
     }
+
+    public Task<WorkScheduleDetail> FetchWorkSchedule(string orgId, string id) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        return await _api.FetchWorkSchedule(orgId, id).ConfigureAwait(false);
+    });
+
+    public Task SaveWorkScheduleEnd(WorkScheduleDetail d, DateTimeOffset dateOut, string comment) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        await _api.SaveWorkScheduleEnd(d, dateOut, comment).ConfigureAwait(false);
+        return true;
+    });
+
+    public Task DeleteWorkSchedule(string orgId, string id) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        await _api.DeleteWorkSchedule(orgId, id).ConfigureAwait(false);
+        return true;
+    });
+
+    public Task CreateBreak(string orgId, string wsId, DateTimeOffset start, DateTimeOffset? end) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        await _api.CreateBreak(orgId, wsId, start, end).ConfigureAwait(false);
+        return true;
+    });
+
+    public Task UpdateBreak(string orgId, string breakId, string wsId, DateTimeOffset start, DateTimeOffset end) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        await _api.UpdateBreak(orgId, breakId, wsId, start, end).ConfigureAwait(false);
+        return true;
+    });
+
+    public Task DeleteBreak(string orgId, string breakId) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        await _api.DeleteBreak(orgId, breakId).ConfigureAwait(false);
+        return true;
+    });
+
+    public Task<WorkScheduleDetail> CreatePastWorkSchedule(
+        string orgId, DateTimeOffset start, DateTimeOffset end, string comment, long? projectId,
+        IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? pauses) => Locked(async () =>
+    {
+        if (_api == null) throw new LupaxException("Bitte zuerst anmelden.", 0);
+        JsonNode? company = null;
+        try
+        {
+            var org = await _api.ResolveOrg(null).ConfigureAwait(false);
+            if (org.HasCompany) company = org.Company;
+            if (string.IsNullOrEmpty(orgId)) orgId = org.Id;
+        }
+        catch (LupaxException) { }
+        return await _api.CreatePastWorkSchedule(orgId, start, end, comment, projectId, pauses, company).ConfigureAwait(false);
+    });
 }

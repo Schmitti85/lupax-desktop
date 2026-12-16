@@ -16,6 +16,8 @@ static class Program
             return;
         if (TryRunPreviewAccent(args))
             return;
+        if (TryRunPreviewDayFeatures(args))
+            return;
 
         bool updated = args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
         using var mutex = new Mutex(true, MutexName, out bool created);
@@ -117,6 +119,82 @@ static class Program
         {
             Application.Run(dlg);
         }
+        return true;
+    }
+
+    /// <summary>
+    /// Tagesdetail / Pause / Nachtragen / Löschen-Vorschau (Fake-Daten).
+    /// <c>--preview-day|pause|nachtragen|delete [light|dark] [--screenshot path]</c>
+    /// </summary>
+    static bool TryRunPreviewDayFeatures(string[] args)
+    {
+        string? kind = null;
+        int idx = -1;
+        foreach (var name in new[] { "--preview-day", "--preview-pause", "--preview-nachtragen", "--preview-delete" })
+        {
+            idx = Array.FindIndex(args, a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0) { kind = name[10..]; break; } // after "--preview-"
+        }
+        if (kind == null) return false;
+
+        string mode = "light";
+        if (idx + 1 < args.Length && !args[idx + 1].StartsWith('-'))
+        {
+            var m = args[idx + 1].Trim().ToLowerInvariant();
+            if (m is "light" or "dark") mode = m;
+        }
+        string? shotPath = null;
+        int sIdx = Array.FindIndex(args, a => string.Equals(a, "--screenshot", StringComparison.OrdinalIgnoreCase));
+        if (sIdx >= 0 && sIdx + 1 < args.Length && !string.IsNullOrWhiteSpace(args[sIdx + 1]))
+            shotPath = args[sIdx + 1];
+
+        ApplicationConfiguration.Initialize();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        bool dark = mode == "dark";
+        var theme = (dark ? Theme.DarkTheme : Theme.LightTheme).WithAccent(ColorTranslator.FromHtml("#dc2626"));
+
+        Form dlg = kind switch
+        {
+            "day" => new DayDetailDialog(theme, DayDetailPreviewData.SampleDay(2),
+                DateTime.Today.AddDays(-1).ToString("dddd, dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))),
+            "pause" => new PauseEditDialog(theme, DayDetailPreviewData.SampleDetail().Breaks[0],
+                DateTimeOffset.Now.Date.AddHours(8), DateTimeOffset.Now.Date.AddHours(17)),
+            "nachtragen" => new NachtragenDialog(theme, DayDetailPreviewData.SampleProjects(), DateTime.Today.AddDays(-1)),
+            "delete" => new DeleteConfirmDialog(theme, "Eintrag löschen?",
+                "Diesen Arbeitseintrag wirklich löschen? Das kann nicht rückgängig gemacht werden."),
+            _ => throw new InvalidOperationException(kind),
+        };
+        dlg.StartPosition = FormStartPosition.CenterScreen;
+        dlg.TopMost = true;
+        dlg.ShowInTaskbar = true;
+
+        if (shotPath != null)
+        {
+            dlg.Shown += (_, _) =>
+            {
+                dlg.BeginInvoke(new Action(() =>
+                {
+                    try
+                    {
+                        dlg.Refresh();
+                        dlg.Update();
+                        Application.DoEvents();
+                        Thread.Sleep(250);
+                        Application.DoEvents();
+                        // Warte auf mindestens ein Paint
+                        for (int i = 0; i < 40 && dlg.Width < 10; i++) { Application.DoEvents(); Thread.Sleep(25); }
+                        CaptureWindowPng(dlg, shotPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        try { Console.Error.WriteLine("screenshot failed: " + ex.Message); } catch { }
+                        Environment.ExitCode = 1;
+                    }
+                    dlg.Close();
+                }));
+            };
+        }
+        Application.Run(dlg);
         return true;
     }
 

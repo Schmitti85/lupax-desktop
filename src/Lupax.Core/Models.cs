@@ -53,10 +53,43 @@ public class StampStatus
 public class WeekEntry
 {
     public string? Id { get; set; }
+    /// <summary>Organisation der Buchung (für Detail-API).</summary>
+    public string? OrganizationId { get; set; }
     public DateTimeOffset DateIn { get; set; }
     public DateTimeOffset? DateOut { get; set; }
     public double? NetMs { get; set; }
     public double? BreakMs { get; set; }
+}
+
+/// <summary>Pause innerhalb einer Arbeitsbuchung (Web-App: breaks[]).</summary>
+public class BreakEntry
+{
+    public string? Id { get; set; }
+    public DateTimeOffset Start { get; set; }
+    public DateTimeOffset? End { get; set; }
+    public double DurationMs => End != null ? Math.Max(0, (End.Value - Start).TotalMilliseconds) : 0;
+}
+
+/// <summary>Vollständige Arbeitsbuchung für Tagesdetail (Web-App Arbeitsübersicht).</summary>
+public class WorkScheduleDetail
+{
+    public string Id { get; set; } = "";
+    public string OrganizationId { get; set; } = "";
+    public DateTimeOffset DateIn { get; set; }
+    public DateTimeOffset? DateOut { get; set; }
+    public string Comment { get; set; } = "";
+    public string? ProjectTitle { get; set; }
+    public long? ProjectId { get; set; }
+    public List<BreakEntry> Breaks { get; set; } = new();
+    /// <summary>Roh-JSON der Buchung (für Save/End mit entries[]).</summary>
+    public System.Text.Json.Nodes.JsonObject? Raw { get; set; }
+    public double BreakMs => Breaks.Where(b => b.End != null).Sum(b => b.DurationMs);
+    public double GrossMs(DateTimeOffset now)
+    {
+        var end = DateOut ?? now;
+        return Math.Max(0, (end - DateIn).TotalMilliseconds);
+    }
+    public double NetMs(DateTimeOffset now) => Math.Max(0, GrossMs(now) - BreakMs);
 }
 
 /// <summary>Wochenliste wie normalizeWeek() im Widget.</summary>
@@ -74,6 +107,8 @@ public class WeekData
 public class DayRow
 {
     public string Label { get; set; } = "";
+    /// <summary>YYYY-MM-DD des Tages (lokal).</summary>
+    public string DayKey { get; set; } = "";
     public bool Today { get; set; }
     public bool Future { get; set; }
     public bool Empty { get; set; }
@@ -83,6 +118,8 @@ public class DayRow
     public string Dur { get; set; } = "–";
     /// <summary>Netto-ms des Tages (inkl. laufender Buchung); für Fortschrittsbalken.</summary>
     public double NetMs { get; set; }
+    /// <summary>Buchungs-IDs dieses Tages (Reihenfolge chronologisch).</summary>
+    public List<string> EntryIds { get; set; } = new();
 }
 
 public class WeekDisplay

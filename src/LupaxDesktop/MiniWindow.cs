@@ -16,10 +16,12 @@ sealed class MiniWindow : Form
     /// <summary>Breite der fünf Kopf-Buttons (Kompakt, Theme, Akzent, Pin, Close) inkl. Abstände.</summary>
     const int HeaderBtnsW = 126;
 
-    enum Hit { None, Msg, Status, Title, Toggle, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Progress }
+    enum Hit { None, Msg, Status, Title, Toggle, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Progress, AddEntry }
 
     readonly TrayApp _app;
     readonly Dictionary<Hit, Rectangle> _hits = new();
+    readonly List<(Rectangle Rect, string DayKey, bool Clickable)> _dayHits = new();
+    string? _hoverDayKey, _downDayKey;
     Hit _hover = Hit.None, _down = Hit.None;
     Theme _theme;
     readonly ToolTip _tip = new() { InitialDelay = 400, ReshowDelay = 200, AutoPopDelay = 6000 };
@@ -344,6 +346,13 @@ sealed class MiniWindow : Form
         return Hit.None;
     }
 
+    string? DayKeyAt(Point p)
+    {
+        foreach (var d in _dayHits)
+            if (d.Clickable && d.Rect.Contains(p)) return d.DayKey;
+        return null;
+    }
+
     bool IsHitEnabled(Hit h) => h switch
     {
         Hit.Toggle => !_app.Busy,
@@ -357,22 +366,6 @@ sealed class MiniWindow : Form
         Hit.None => false,
         _ => true,
     };
-
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        base.OnMouseMove(e);
-        var h = HitAt(e.Location);
-        if (!IsHitEnabled(h)) h = Hit.None;
-        var raw = HitAt(e.Location);
-        if (h != _hover)
-        {
-            _hover = h;
-            Cursor = h == Hit.None ? Cursors.Default : Cursors.Hand;
-            Invalidate();
-        }
-        var tip = TipFor(raw);
-        if (tip != _tipText) { _tipText = tip; _tip.SetToolTip(this, tip); }
-    }
 
     string? _tipText;
 
@@ -391,8 +384,27 @@ sealed class MiniWindow : Form
         Hit.Prev => "Vorherige Woche (←)",
         Hit.Next => _app.WeekOffset < 0 ? "Nächste Woche (→)" : null,
         Hit.Today => _app.WeekOffset != 0 ? "Zur aktuellen Woche (Pos1)" : null,
+        Hit.AddEntry => "Arbeitszeit nachtragen",
         _ => null,
     };
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var h = HitAt(e.Location);
+        if (!IsHitEnabled(h)) h = Hit.None;
+        var raw = HitAt(e.Location);
+        var day = DayKeyAt(e.Location);
+        if (h != _hover || day != _hoverDayKey)
+        {
+            _hover = h;
+            _hoverDayKey = day;
+            Cursor = (h == Hit.None && day == null) ? Cursors.Default : Cursors.Hand;
+            Invalidate();
+        }
+        var tip = day != null ? "Tagesdetails öffnen" : TipFor(raw);
+        if (tip != _tipText) { _tipText = tip; _tip.SetToolTip(this, tip); }
+    }
 
     Color BtnFill(Hit hit, Color baseColor)
     {
@@ -432,7 +444,7 @@ sealed class MiniWindow : Form
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_hover != Hit.None) { _hover = Hit.None; Cursor = Cursors.Default; Invalidate(); }
+        if (_hover != Hit.None || _hoverDayKey != null) { _hover = Hit.None; _hoverDayKey = null; Cursor = Cursors.Default; Invalidate(); }
         if (_tipText != null) { _tipText = null; _tip.SetToolTip(this, null); }
     }
 
@@ -441,12 +453,13 @@ sealed class MiniWindow : Form
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
         _down = HitAt(e.Location);
+        _downDayKey = DayKeyAt(e.Location);
         if (_down is Hit.Status or Hit.Title or Hit.Progress || (_down == Hit.Msg && _msgFull == null)) _down = Hit.None;
         // Akzent-Popup: Klick irgendwo im Mini-Fenster schließt es (außer erneut auf Akzent → Toggle in ShowAccentPicker)
         if (_app.IsAccentPickerOpen && _down != Hit.Accent)
             _app.CloseAccentPicker();
-        if (_down != Hit.None) Invalidate();
-        if (_down == Hit.None)
+        if (_down != Hit.None || _downDayKey != null) Invalidate();
+        if (_down == Hit.None && _downDayKey == null)
         {
             // Fenster an freien Stellen verschieben (Position wird bei „Immer im Vordergrund“ gemerkt).
             Native.ReleaseCapture();
@@ -459,9 +472,17 @@ sealed class MiniWindow : Form
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
         var h = HitAt(e.Location);
+        var day = DayKeyAt(e.Location);
         var d = _down;
+        var dd = _downDayKey;
         _down = Hit.None;
+        _downDayKey = null;
         Invalidate();
+        if (day != null && day == dd)
+        {
+            _app.ShowDayDetail(day);
+            return;
+        }
         if (h != d || !IsHitEnabled(h)) return;
         switch (h)
         {
@@ -476,6 +497,7 @@ sealed class MiniWindow : Form
             case Hit.Close: Hide(); break;
             case Hit.Theme: _app.SetThemeMode(ThemeModes.Next(_app.ThemeMode)); break;
             case Hit.Accent: _app.ShowAccentPicker(); break;
+            case Hit.AddEntry: _app.ShowNachtragen(); break;
         }
     }
 
@@ -528,7 +550,7 @@ sealed class MiniWindow : Form
         bool stampedIn = st?.StampedIn == true;
         var statusText = _app.StatusLine(out _, out bool onBreak);
         var statusColor = _app.NeedsSetup || (st == null && state.Offline) ? th.Warn : stampedIn ? (onBreak ? th.Break : th.In) : th.Out;
-        if (g != null) _hits.Clear();
+        if (g != null) { _hits.Clear(); _dayHits.Clear(); }
 
         int W = LogicalWidth;
         int y = 12;
@@ -721,7 +743,9 @@ sealed class MiniWindow : Form
                 _hits.Remove(Hit.Next);
                 _hits.Remove(Hit.Today);
                 _hits.Remove(Hit.Title);
+                _hits.Remove(Hit.AddEntry);
                 _titleFull = null;
+                _dayHits.Clear();
             }
             y += 6;
             return y;
@@ -744,12 +768,13 @@ sealed class MiniWindow : Form
         if (week != null && week.Key != Format.Ymd(Format.WeekMondayFor(offset, now))) week = null; // gehört zu einer anderen Woche
         var disp = week != null ? WeekLogic.WeekRows(week, st, now) : null;
         {
-            // Fest: ◀ Heute ▶ rechts (Layout springt nicht). „Heute“ ist in der aktuellen Woche blass.
-            int navW = 24, todayW = 46, gap = 2;
+            // Fest: + ◀ Heute ▶ rechts. „Heute“ ist in der aktuellen Woche blass.
+            int navW = 24, todayW = 46, addW = 22, gap = 2;
             var next = R(W - Pad - navW, y, navW, 24);
             var today = R(W - Pad - navW - gap - todayW, y + 1, todayW, 22);
             var prev = R(W - Pad - navW - gap - todayW - gap - navW, y, navW, 24);
-            int right = W - Pad - navW - gap - todayW - gap - navW;
+            var add = R(W - Pad - navW - gap - todayW - gap - navW - gap - addW, y, addW, 24);
+            int right = W - Pad - navW - gap - todayW - gap - navW - gap - addW;
             if (g != null)
             {
                 _hits[Hit.Today] = today;
@@ -775,6 +800,9 @@ sealed class MiniWindow : Form
             {
                 _hits[Hit.Prev] = prev;
                 _hits[Hit.Next] = next;
+                _hits[Hit.AddEntry] = add;
+                if (_hover == Hit.AddEntry || _down == Hit.AddEntry) FillHot(g, add, Hit.AddEntry, S(6));
+                Txt("+", _fHead, add, th.Muted, TfCenter);
                 foreach (var (hit, rect, glyph) in new[] { (Hit.Prev, prev, FluentIcons.ChevronLeft), (Hit.Next, next, FluentIcons.ChevronRight) })
                 {
                     bool en = IsHitEnabled(hit);
@@ -798,7 +826,11 @@ sealed class MiniWindow : Form
                 if (g != null)
                 {
                     var rowRect = R(Pad - 6, y, W - 2 * Pad + 12, RowH - 2);
+                    bool clickable = !r.Future && (!r.Empty || r.Today);
+                    if (!string.IsNullOrEmpty(r.DayKey))
+                        _dayHits.Add((rowRect, r.DayKey, !r.Future));
                     bool weekendEmpty = r.Empty && (r.Label.StartsWith("Sa ", StringComparison.Ordinal) || r.Label.StartsWith("So ", StringComparison.Ordinal));
+                    bool dayHover = _hoverDayKey == r.DayKey || _downDayKey == r.DayKey;
                     if (r.Today)
                     {
                         using var b = new SolidBrush(PanelFill(th.TodayBg));
@@ -806,6 +838,12 @@ sealed class MiniWindow : Form
                         g.FillPath(b, p);
                         using var stripe = new SolidBrush(th.TodayStripe);
                         g.FillRectangle(stripe, rowRect.X, rowRect.Y + S(3), S(3), rowRect.Height - S(6));
+                    }
+                    else if (dayHover && clickable)
+                    {
+                        using var b = new SolidBrush(PanelFill(th.Hover));
+                        using var p = RoundRect(rowRect, S(6));
+                        g.FillPath(b, p);
                     }
                     else if (weekendEmpty)
                     {

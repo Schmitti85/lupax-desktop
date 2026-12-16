@@ -915,6 +915,151 @@ sealed class TrayApp : ApplicationContext
         Exit();
     }
 
+    /// <summary>Tageszeile angeklickt → Arbeitsübersicht (ein oder mehrere Einträge).</summary>
+    public void ShowDayDetail(string dayKey)
+    {
+        if (_previewMode) return;
+        if (NeedsSetup) { OpenLogin(null); return; }
+        _ = ShowDayDetailAsync(dayKey);
+    }
+
+    async Task ShowDayDetailAsync(string dayKey)
+    {
+        try
+        {
+            var week = Week;
+            var entriesMeta = (week?.Rows ?? new List<WeekEntry>())
+                .Where(r => Format.Ymd(r.DateIn) == dayKey && !string.IsNullOrEmpty(r.Id) && !string.IsNullOrEmpty(r.OrganizationId))
+                .OrderBy(r => r.DateIn)
+                .ToList();
+            // Laufende Buchung heute
+            if (State.Status?.StampedIn == true && State.Status.DateIn != null && Format.Ymd(State.Status.DateIn.Value) == dayKey
+                && !string.IsNullOrEmpty(State.Status.Id) && !string.IsNullOrEmpty(State.Status.Organization)
+                && entriesMeta.All(e => e.Id != State.Status.Id))
+            {
+                entriesMeta.Add(new WeekEntry
+                {
+                    Id = State.Status.Id,
+                    OrganizationId = State.Status.Organization,
+                    DateIn = State.Status.DateIn.Value,
+                });
+            }
+            if (entriesMeta.Count == 0)
+            {
+                // Leerer Tag → Nachtragen mit diesem Datum anbieten
+                ShowNachtragen(Format.ParseYmd(dayKey));
+                return;
+            }
+
+            var details = new List<WorkScheduleDetail>();
+            foreach (var m in entriesMeta)
+            {
+                try { details.Add(await _svc.FetchWorkSchedule(m.OrganizationId!, m.Id!)); }
+                catch (Exception ex)
+                {
+                    Log.Error(ex);
+                    ShowHint("Eintrag konnte nicht geladen werden: " + LupaxApi.DescribeError(ex), true);
+                    return;
+                }
+            }
+
+            var dayLabel = Format.ParseYmd(dayKey).ToString("dddd, dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE"));
+            WithWindowHeld(() =>
+            {
+                using var dlg = new DayDetailDialog(
+                    CurrentTheme, details, dayLabel,
+                    onSave: async (d, end, comment) =>
+                    {
+                        try { await _svc.SaveWorkScheduleEnd(d, end, comment); return null; }
+                        catch (Exception ex) { Log.Error(ex); return LupaxApi.DescribeError(ex); }
+                    },
+                    onDelete: async d =>
+                    {
+                        try { await _svc.DeleteWorkSchedule(d.OrganizationId, d.Id); return null; }
+                        catch (Exception ex) { Log.Error(ex); return LupaxApi.DescribeError(ex); }
+                    },
+                    onEditPause: async (d, existing) =>
+                    {
+                        using var pd = new PauseEditDialog(CurrentTheme, existing, d.DateIn, d.DateOut ?? d.DateIn.AddHours(12));
+                        if (pd.ShowDialog(_win) != DialogResult.OK || pd.Result == null) return null;
+                        try
+                        {
+                            if (existing?.Id == null)
+                                await _svc.CreateBreak(d.OrganizationId, d.Id, pd.Result.Start, pd.Result.End);
+                            else
+                                await _svc.UpdateBreak(d.OrganizationId, existing.Id, d.Id, pd.Result.Start, pd.Result.End!.Value);
+                            return pd.Result;
+                        }
+                        catch (Exception ex) { Log.Error(ex); ShowHint(LupaxApi.DescribeError(ex), true); return null; }
+                    },
+                    onRemovePause: async (d, br) =>
+                    {
+                        if (string.IsNullOrEmpty(br.Id)) return null;
+                        try { await _svc.DeleteBreak(d.OrganizationId, br.Id); return null; }
+                        catch (Exception ex) { Log.Error(ex); return LupaxApi.DescribeError(ex); }
+                    });
+                dlg.ShowDialog(_win.Visible ? _win : null);
+                return true;
+            });
+            await RefreshAsync(true);
+        }
+        catch (Exception ex) { Log.Error(ex); ShowHint(LupaxApi.DescribeError(ex), true); }
+    }
+
+    /// <summary>Arbeitszeit nachtragen (+ neben der Wochenliste).</summary>
+    public void ShowNachtragen(DateTime? preferDay = null)
+    {
+        if (_previewMode) return;
+        if (NeedsSetup) { OpenLogin(null); return; }
+        _ = ShowNachtragenAsync(preferDay);
+    }
+
+    async Task ShowNachtragenAsync(DateTime? preferDay)
+    {
+        try
+        {
+            var dayOff = preferDay != null
+                ? new DateTimeOffset(preferDay.Value.Date.AddHours(12), TimeZoneInfo.Local.GetUtcOffset(preferDay.Value.Date))
+                : DateTimeOffset.Now.AddDays(-1);
+            IReadOnlyList<ProjectOption> projects = Array.Empty<ProjectOption>();
+            try { projects = await _svc.FetchClockInProjects(dayOff); }
+            catch (Exception ex) { Log.Error(ex); }
+
+            DateTimeOffset start = default, end = default;
+            string comment = "";
+            long? projectId = null;
+            (DateTimeOffset Start, DateTimeOffset End)? pause = null;
+            var ok = WithWindowHeld(() =>
+            {
+                using var dlg = new NachtragenDialog(CurrentTheme, projects, preferDay);
+                if (dlg.ShowDialog(_win.Visible ? _win : null) != DialogResult.OK) return false;
+                start = dlg.Start; end = dlg.End; comment = dlg.Comment; projectId = dlg.ProjectId; pause = dlg.Pause;
+                return true;
+            });
+            if (!ok) return;
+
+            var orgId = _svc.OrgId;
+            if (string.IsNullOrEmpty(orgId))
+            {
+                ShowHint("Bitte zuerst eine Organisation wählen.", true);
+                return;
+            }
+            IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End)>? pauses = pause != null ? new[] { pause.Value } : null;
+            try
+            {
+                await _svc.CreatePastWorkSchedule(orgId, start, end, comment, projectId, pauses);
+                ShowHint("Arbeitszeit nachgetragen.", false);
+                await RefreshAsync(true);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex);
+                ShowHint("Nachtragen fehlgeschlagen: " + LupaxApi.DescribeError(ex), true);
+            }
+        }
+        catch (Exception ex) { Log.Error(ex); ShowHint(LupaxApi.DescribeError(ex), true); }
+    }
+
     void Exit()
     {
         if (_exiting) return;

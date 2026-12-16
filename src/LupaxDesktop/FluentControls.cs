@@ -92,6 +92,7 @@ sealed class FluentButton : Control, IButtonControl
 {
     readonly Theme _th;
     readonly bool _primary;
+    readonly bool _destructive;
     bool _hover, _down;
     DialogResult _dialogResult;
 
@@ -103,10 +104,11 @@ sealed class FluentButton : Control, IButtonControl
         set { base.Text = value ?? ""; Invalidate(); }
     }
 
-    public FluentButton(Theme th, string text, bool primary)
+    public FluentButton(Theme th, string text, bool primary, bool destructive = false)
     {
         _th = th;
         _primary = primary;
+        _destructive = destructive;
         Text = text;
         // Opaque + kein Transparent: Ecken = Parent-Bg, kein schwarzer Double-Buffer
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
@@ -149,7 +151,16 @@ sealed class FluentButton : Control, IButtonControl
         var r = FluentDraw.ContentBounds(ClientRectangle, penW);
         float rad = Math.Max(FluentDraw.Ui(this, 6f), r.Height / 4f);
         Color bg, fg, border;
-        if (_primary)
+        if (_destructive)
+        {
+            Color danger = _th.Stop;
+            bg = !Enabled ? _th.Bg
+                : _down ? Theme.Blend(danger, _th.Bg, 0.55f)
+                : _hover ? Theme.Blend(danger, _th.Bg, 0.88f) : _th.Bg;
+            fg = Enabled ? danger : _th.Faint;
+            border = Enabled ? danger : _th.Line;
+        }
+        else if (_primary)
         {
             bg = !Enabled ? Theme.Blend(_th.Accent, _th.Bg, 0.55f)
                 : _down ? _th.AccentPressed : _hover ? _th.AccentHover : _th.Accent;
@@ -668,6 +679,191 @@ sealed class FluentSearchCombo : Control
         sealed record Entry(long? Id, string Title)
         {
             public override string ToString() => Title;
+        }
+    }
+}
+
+/// <summary>Datums-Pill (dd.MM.yyyy + Kalender-Glyph), öffnet themed MonthCalendar-Popup.</summary>
+sealed class FluentDateEdit : Control
+{
+    readonly Theme _th;
+    DateTime _value;
+    DateTime? _maxDate, _minDate;
+    bool _hover, _focused, _open;
+    CalendarPopup? _popup;
+
+    public DateTime Value
+    {
+        get => _value.Date;
+        set
+        {
+            var d = value.Date;
+            if (_maxDate != null && d > _maxDate.Value.Date) d = _maxDate.Value.Date;
+            if (_minDate != null && d < _minDate.Value.Date) d = _minDate.Value.Date;
+            if (d == _value.Date) return;
+            _value = d;
+            Invalidate();
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public DateTime? MaxDate
+    {
+        get => _maxDate;
+        set { _maxDate = value; if (value != null && _value.Date > value.Value.Date) Value = value.Value; }
+    }
+
+    public DateTime? MinDate
+    {
+        get => _minDate;
+        set { _minDate = value; if (value != null && _value.Date < value.Value.Date) Value = value.Value; }
+    }
+
+    public event EventHandler? ValueChanged;
+
+    public FluentDateEdit(Theme th, DateTime value)
+    {
+        _th = th;
+        _value = value.Date;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
+        BackColor = th.Bg;
+        TabStop = true;
+        Cursor = Cursors.Hand;
+        Font = new Font("Segoe UI Semibold", 11f);
+        Size = new Size(148, 40);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) ClosePopup();
+        base.Dispose(disposing);
+    }
+
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); _focused = true; Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); _focused = false; Invalidate(); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+    protected override void OnClick(EventArgs e) { base.OnClick(e); TogglePopup(); }
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode is Keys.Enter or Keys.Space or Keys.F4) { TogglePopup(); e.Handled = true; }
+        else if (e.KeyCode == Keys.Escape && _open) { ClosePopup(); e.Handled = true; }
+        else if (e.KeyCode == Keys.Left) { Value = Value.AddDays(-1); e.Handled = true; }
+        else if (e.KeyCode == Keys.Right) { Value = Value.AddDays(1); e.Handled = true; }
+        else if (e.KeyCode == Keys.Up) { Value = Value.AddDays(-7); e.Handled = true; }
+        else if (e.KeyCode == Keys.Down) { Value = Value.AddDays(7); e.Handled = true; }
+        else if (e.KeyCode == Keys.PageUp) { Value = Value.AddMonths(-1); e.Handled = true; }
+        else if (e.KeyCode == Keys.PageDown) { Value = Value.AddMonths(1); e.Handled = true; }
+    }
+
+    void TogglePopup()
+    {
+        if (_open) ClosePopup();
+        else OpenPopup();
+    }
+
+    void OpenPopup()
+    {
+        if (_open) return;
+        ClosePopup();
+        _popup = new CalendarPopup(_th, _value, _minDate, _maxDate, Font);
+        _popup.Chosen += (_, d) => { Value = d; ClosePopup(); Focus(); };
+        _popup.Deactivate += (_, _) => ClosePopup();
+        var screen = PointToScreen(new Point(0, Height + 2));
+        _popup.StartPosition = FormStartPosition.Manual;
+        _popup.Location = screen;
+        _open = true;
+        _popup.Show(FindForm());
+        Invalidate();
+    }
+
+    void ClosePopup()
+    {
+        if (_popup == null) { _open = false; return; }
+        var p = _popup;
+        _popup = null;
+        _open = false;
+        try { p.Close(); p.Dispose(); } catch { }
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        FluentDraw.Prepare(g);
+        FluentDraw.FillParentBg(g, this);
+
+        float penW = (_focused || _open) ? FluentDraw.Ui(this, 1.6f) : FluentDraw.Ui(this, 1f);
+        var r = FluentDraw.ContentBounds(ClientRectangle, penW);
+        float rad = Math.Max(FluentDraw.Ui(this, 8f), r.Height / 2f - FluentDraw.Ui(this, 2f));
+        FluentDraw.FillRound(g, r, rad, _th.InputBg);
+        Color border = (_focused || _open) ? _th.Accent : _hover ? Theme.Blend(_th.Accent, _th.Line, 0.5f) : _th.Line;
+        FluentDraw.StrokeRound(g, r, rad, border, penW);
+
+        int iconW = LogicalToDeviceUnits(28);
+        int padL = LogicalToDeviceUnits(12);
+        string text = _value.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE"));
+        float fontPx = Math.Max(FluentDraw.Ui(this, 11f), Height * 0.32f);
+        using var font = new Font("Segoe UI Semibold", fontPx, FontStyle.Regular, GraphicsUnit.Pixel);
+        var textR = new Rectangle(padL, 0, Math.Max(8, Width - iconW - padL - LogicalToDeviceUnits(4)), Height);
+        TextRenderer.DrawText(g, text, font, textR, _th.Text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+
+        using var iconFont = new Font(FluentIcons.FontFamily, Math.Max(9f, 11f * FluentDraw.DpiScale(this)));
+        TextRenderer.DrawText(g, FluentIcons.Calendar, iconFont,
+            new Rectangle(Width - iconW - LogicalToDeviceUnits(2), 0, iconW, Height),
+            _focused || _open ? _th.Accent : _th.Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    sealed class CalendarPopup : Form
+    {
+        readonly MonthCalendar _cal;
+
+        public event EventHandler<DateTime>? Chosen;
+
+        public CalendarPopup(Theme th, DateTime value, DateTime? min, DateTime? max, Font font)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            BackColor = th.InputBg;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Padding = new Padding(6);
+            KeyPreview = true;
+
+            _cal = new MonthCalendar
+            {
+                MaxSelectionCount = 1,
+                ShowTodayCircle = true,
+                BackColor = th.InputBg,
+                ForeColor = th.Text,
+                TitleBackColor = th.Dark ? Color.FromArgb(30, 41, 59) : th.Accent,
+                TitleForeColor = th.Dark ? th.Text : th.AccentText,
+                TrailingForeColor = th.Faint,
+                Font = font,
+                Margin = new Padding(0),
+            };
+            if (min != null) _cal.MinDate = min.Value.Date;
+            if (max != null) _cal.MaxDate = max.Value.Date;
+            _cal.SetDate(value.Date);
+            _cal.DateSelected += (_, e) => Chosen?.Invoke(this, e.Start.Date);
+            Controls.Add(_cal);
+
+            // Rahmen
+            Paint += (_, e) =>
+            {
+                using var pen = new Pen(th.Line, 1f);
+                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            };
+            KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { Close(); e.Handled = true; } };
+            if (IsHandleCreated) Native.SetDarkTitleBar(Handle, th.Dark);
+            else HandleCreated += (_, _) => Native.SetDarkTitleBar(Handle, th.Dark);
         }
     }
 }
