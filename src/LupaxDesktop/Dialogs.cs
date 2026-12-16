@@ -162,19 +162,22 @@ sealed class OrgDialog : Form
 
 /// <summary>
 /// „Arbeit starten“ wie die Lupax-Web-App: Startzeit (heute, nicht Zukunft) + optionales Projekt.
-/// Enter/Starten bestätigt, Esc bricht ab.
+/// Fluent-Steuerung (Zeitfeld, Dropdown, Akzent-Buttons). Enter/Starten, Esc/Abbrechen.
 /// </summary>
 sealed class StartWorkDialog : Form
 {
-    readonly NumericUpDown _hour, _minute;
-    readonly ComboBox _project;
-    readonly Label _error, _projectLabel;
+    readonly Theme _th;
+    readonly FluentTimeEdit _time;
+    readonly FluentSearchCombo? _project;
+    readonly Label _error;
+    readonly FluentButton _ok, _cancel;
     public DateTimeOffset? SelectedStart { get; private set; }
     /// <summary>null = Kein Projekt.</summary>
     public long? SelectedProjectId { get; private set; }
 
     public StartWorkDialog(Theme theme, IReadOnlyList<ProjectOption> projects, long? preferredProjectId)
     {
+        _th = theme;
         Text = "Lupax Desktop – Arbeit starten";
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -186,71 +189,169 @@ sealed class StartWorkDialog : Form
         TopMost = true;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(16);
+        Padding = new Padding(18);
+        BackColor = theme.Bg;
+        ForeColor = theme.Text;
         try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? Application.ExecutablePath); } catch { }
+
+        float dpi = DeviceDpi / 96f;
+        int S(int v) => (int)Math.Round(v * dpi);
+        int contentW = S(360);
 
         var now = DateTime.Now;
         var t = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
-        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
-        var title = new Label { Text = "Arbeit starten", AutoSize = true, Font = new Font("Segoe UI Semibold", 12f), Margin = new Padding(0, 0, 0, 6) };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, contentW));
+        t.BackColor = theme.Bg;
+
+        var title = new Label
+        {
+            Text = "Arbeit starten", AutoSize = true,
+            Font = new Font("Segoe UI Semibold", 12.5f),
+            ForeColor = theme.Text, BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 6),
+        };
         var intro = new Label
         {
             Text = "Startzeit und optional Projekt – wie in Lupax.\nDatum: heute, " + now.ToString("ddd dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-DE")),
-            AutoSize = true, MaximumSize = new Size(300, 0), Margin = new Padding(0, 0, 0, 10), Tag = "muted",
+            AutoSize = true, MaximumSize = new Size(contentW, 0),
+            ForeColor = theme.Muted, BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 12), Tag = "muted",
         };
-        var timeLabel = new Label { Text = "Beginn", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 8) };
-        var big = new Font("Segoe UI Semibold", 14f);
-        _hour = new NumericUpDown { Minimum = 0, Maximum = 23, Value = now.Hour, Width = 64, Font = big, TextAlign = HorizontalAlignment.Center, Margin = new Padding(0) };
-        var colon = new Label { Text = ":", AutoSize = true, Font = big, Margin = new Padding(4, 2, 4, 0) };
-        _minute = new NumericUpDown { Minimum = 0, Maximum = 59, Value = now.Minute, Width = 64, Font = big, TextAlign = HorizontalAlignment.Center, Margin = new Padding(0) };
-        var uhr = new Label { Text = "Uhr", AutoSize = true, Margin = new Padding(8, 8, 0, 0) };
-        foreach (var n in new[] { _hour, _minute }) { n.ValueChanged += (_, _) => CheckStart(false); n.Enter += (_, _) => n.Select(0, n.Text.Length); }
-        row.Controls.AddRange(new Control[] { _hour, colon, _minute, uhr });
+        var timeLabel = new Label
+        {
+            Text = "Beginn", AutoSize = true, ForeColor = theme.Text, BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 4),
+        };
 
-        _projectLabel = new Label { Text = "Projekt", AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
-        _project = new ComboBox
+        _time = new FluentTimeEdit(theme, now.Hour, now.Minute)
         {
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 300,
-            Margin = new Padding(0, 0, 0, 8),
+            Size = new Size(S(132), S(40)),
+            Margin = new Padding(0, 0, 0, 0),
         };
-        _project.Items.Add(new ProjectChoice(null, "Kein Projekt"));
-        int select = 0;
-        for (int i = 0; i < projects.Count; i++)
+        _time.ValueChanged += (_, _) => CheckStart(false);
+
+        var timeRow = new FlowLayoutPanel
         {
-            var p = projects[i];
-            _project.Items.Add(new ProjectChoice(p.Id, p.Title));
-            if (preferredProjectId is long pref && p.Id == pref) select = i + 1;
-        }
-        _project.SelectedIndex = select;
-        // Projektzeile ausblenden, wenn die Org keine Projekte hat
+            AutoSize = true, WrapContents = false, BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 4),
+        };
+        var uhr = new Label
+        {
+            Text = "Uhr", AutoSize = true, ForeColor = theme.Muted, BackColor = Color.Transparent,
+            Margin = new Padding(S(10), S(12), 0, 0),
+        };
+        timeRow.Controls.Add(_time);
+        timeRow.Controls.Add(uhr);
+
+        var chips = new FlowLayoutPanel
+        {
+            AutoSize = true, WrapContents = false, BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 10),
+        };
+        var chipNow = new FluentChip(theme, "Jetzt") { Size = new Size(S(56), S(24)), Margin = new Padding(0, 0, S(6), 0) };
+        var chip15 = new FluentChip(theme, "−15 min") { Size = new Size(S(68), S(24)), Margin = new Padding(0, 0, S(6), 0) };
+        var chip30 = new FluentChip(theme, "−30 min") { Size = new Size(S(68), S(24)) };
+        chipNow.Click += (_, _) =>
+        {
+            var n = DateTime.Now;
+            _time.SetTime(n.Hour, n.Minute);
+            CheckStart(false);
+        };
+        chip15.Click += (_, _) => ApplyOffsetMinutes(-15);
+        chip30.Click += (_, _) => ApplyOffsetMinutes(-30);
+        chips.Controls.Add(chipNow);
+        chips.Controls.Add(chip15);
+        chips.Controls.Add(chip30);
+
         bool showProject = projects.Count > 0;
-        _projectLabel.Visible = showProject;
-        _project.Visible = showProject;
+        Label? projectLabel = null;
+        if (showProject)
+        {
+            projectLabel = new Label
+            {
+                Text = "Projekt", AutoSize = true, ForeColor = theme.Text, BackColor = Color.Transparent,
+                Margin = new Padding(0, 2, 0, 4),
+            };
+            _project = new FluentSearchCombo(theme)
+            {
+                Width = contentW,
+                Height = S(34),
+                Margin = new Padding(0, 0, 0, 10),
+            };
+            var items = new List<(long? Id, string Title)> { (null, "Kein Projekt") };
+            foreach (var p in projects) items.Add((p.Id, p.Title));
+            long? prefer = preferredProjectId is long pref && projects.Any(p => p.Id == pref) ? preferredProjectId : null;
+            _project.SetItems(items, prefer);
+        }
 
-        _error = new Label { AutoSize = true, MaximumSize = new Size(300, 0), Tag = "error", Visible = false, Margin = new Padding(0, 0, 0, 6) };
+        _error = new Label
+        {
+            AutoSize = true, MaximumSize = new Size(contentW, 0), Tag = "error",
+            ForeColor = theme.ErrorText, BackColor = Color.Transparent,
+            Visible = false, Margin = new Padding(0, 0, 0, 8),
+        };
 
-        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
-        var cancel = new Button { Text = "Abbrechen", AutoSize = true, DialogResult = DialogResult.Cancel, MinimumSize = new Size(90, 30) };
-        var ok = new Button { Text = "Starten", AutoSize = true, MinimumSize = new Size(100, 30) };
-        ok.Click += (_, _) => { if (CheckStart(true)) { DialogResult = DialogResult.OK; Close(); } };
-        buttons.Controls.Add(cancel);
-        buttons.Controls.Add(ok);
+        var buttons = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.RightToLeft, AutoSize = true,
+            Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent,
+            Margin = new Padding(0, 8, 0, 0),
+        };
+        _cancel = new FluentButton(theme, "Abbrechen", primary: false)
+        {
+            Size = new Size(S(100), S(34)),
+            DialogResult = DialogResult.Cancel,
+            Margin = new Padding(S(8), 0, 0, 0),
+        };
+        _ok = new FluentButton(theme, "Starten", primary: true)
+        {
+            Size = new Size(S(108), S(34)),
+            Margin = new Padding(0),
+        };
+        _ok.Click += (_, _) => { if (CheckStart(true)) { DialogResult = DialogResult.OK; Close(); } };
+        buttons.Controls.Add(_cancel);
+        buttons.Controls.Add(_ok);
 
-        foreach (Control c in new Control[] { title, intro, timeLabel, row, _projectLabel, _project, _error, buttons })
-            t.Controls.Add(c);
+        t.Controls.Add(title);
+        t.Controls.Add(intro);
+        t.Controls.Add(timeLabel);
+        t.Controls.Add(timeRow);
+        t.Controls.Add(chips);
+        if (projectLabel != null && _project != null)
+        {
+            t.Controls.Add(projectLabel);
+            t.Controls.Add(_project);
+        }
+        t.Controls.Add(_error);
+        t.Controls.Add(buttons);
         Controls.Add(t);
-        AcceptButton = ok;
-        CancelButton = cancel;
-        ThemeApply.Dialog(this, theme);
-        Shown += (_, _) => { Activate(); _hour.Focus(); };
+
+        AcceptButton = _ok;
+        CancelButton = _cancel;
+        // Titelzeile dunkel (DWM) + Farben ohne Standard-NumericUpDown/ComboBox
+        if (IsHandleCreated) Native.SetDarkTitleBar(Handle, theme.Dark);
+        else HandleCreated += (_, _) => Native.SetDarkTitleBar(Handle, theme.Dark);
+        Shown += (_, _) => { Activate(); _time.Focus(); };
+        KeyPreview = true;
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); e.Handled = true; }
+            else if (e.KeyCode == Keys.Enter && !e.Handled) { if (CheckStart(true)) { DialogResult = DialogResult.OK; Close(); } e.Handled = true; }
+        };
+    }
+
+    void ApplyOffsetMinutes(int delta)
+    {
+        var n = DateTime.Now.AddMinutes(delta);
+        if (n.Date < DateTime.Today) n = DateTime.Today; // nicht gestern
+        _time.SetTime(n.Hour, n.Minute);
+        CheckStart(false);
     }
 
     bool CheckStart(bool final)
     {
         var today = DateTime.Today;
-        var local = today.AddHours((int)_hour.Value).AddMinutes((int)_minute.Value);
+        var local = today.AddHours(_time.Hour).AddMinutes(_time.Minute);
         var start = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
         var err = LupaxApi.ValidateStart(start, DateTimeOffset.Now);
         _error.Text = err ?? "";
@@ -258,17 +359,9 @@ sealed class StartWorkDialog : Form
         if (err == null && final)
         {
             SelectedStart = start;
-            SelectedProjectId = (_project.SelectedItem as ProjectChoice)?.Id;
+            SelectedProjectId = _project?.SelectedId;
         }
         return err == null;
-    }
-
-    sealed class ProjectChoice
-    {
-        public long? Id { get; }
-        public string Title { get; }
-        public ProjectChoice(long? id, string title) { Id = id; Title = title; }
-        public override string ToString() => Title;
     }
 }
 

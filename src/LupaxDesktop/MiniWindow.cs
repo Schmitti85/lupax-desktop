@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using Lupax.Core;
 using Microsoft.Win32;
@@ -34,6 +35,10 @@ sealed class MiniWindow : Form
     long _animStartMs;
     const int HeightAnimMs = 180;
     string? _progressTip;
+    /// <summary>Offscreen-Puffer für Glas (32bpp PArgb) – ein Blit, kein Flicker.</summary>
+    Bitmap? _glassBuf;
+    Size _glassBufSize;
+    Rectangle _clockRect;
 
     public bool AllowClose { get; set; }
     /// <summary>&gt; 0: ein Dialog/Popup liegt davor – Fenster nicht bei Fokusverlust ausblenden.</summary>
@@ -91,6 +96,34 @@ sealed class MiniWindow : Form
         base.OnPaintBackground(e);
     }
 
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_ERASEBKGND = 0x0014;
+        if (m.Msg == WM_ERASEBKGND && _glassOn)
+        {
+            m.Result = (IntPtr)1; // kein Löschen → kein Flicker mit Acrylic
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    void DisposeGlassBuf()
+    {
+        _glassBuf?.Dispose();
+        _glassBuf = null;
+        _glassBufSize = Size.Empty;
+    }
+
+    /// <summary>Nur die Live-Zeit neu zeichnen (1‑s-Tick), nicht das ganze Fenster.</summary>
+    public void InvalidateClock()
+    {
+        if (IsDisposed || !Visible) return;
+        if (_clockRect.Width > 0 && _clockRect.Height > 0)
+            Invalidate(_clockRect);
+        else
+            Invalidate();
+    }
+
     void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
         if (e.Category != UserPreferenceCategory.General && e.Category != UserPreferenceCategory.VisualStyle && e.Category != UserPreferenceCategory.Color) return;
@@ -131,9 +164,10 @@ sealed class MiniWindow : Form
         {
             _glassOn = true;
             GlassUnsupported = false;
-            // Schwarz + ExtendFrame = Glas. Kein opakes BackColor / kein DoubleBuffer darüber.
+            // Schwarz + ExtendFrame = Glas. Kein opakes DoubleBuffer darüber – eigener Puffer in OnPaint.
             BackColor = Color.Black;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
+            SetStyle(ControlStyles.Opaque, true);
             DoubleBuffered = false;
         }
         else
@@ -143,7 +177,9 @@ sealed class MiniWindow : Form
             GlassUnsupported = want;
             BackColor = _theme.Bg;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+            SetStyle(ControlStyles.Opaque, false);
             DoubleBuffered = true;
+            DisposeGlassBuf();
         }
         if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
         Invalidate();
@@ -374,6 +410,7 @@ sealed class MiniWindow : Form
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             StopHeightAnimation();
             _heightAnim?.Dispose();
+            DisposeGlassBuf();
             _tip.Dispose();
             foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         }
@@ -455,23 +492,45 @@ sealed class MiniWindow : Form
         g.FillPath(hb, hp);
     }
 
+    /// <summary>GDI+-StringFormat: eine Zeile, Ellipsis, gleiche Messung wie DrawString.</summary>
+    static StringFormat GlassSf(StringAlignment align) => new(StringFormat.GenericTypographic)
+    {
+        Alignment = align,
+        LineAlignment = StringAlignment.Center,
+        Trimming = StringTrimming.EllipsisCharacter,
+        FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
+    };
+
+    /// <summary>Breite mit demselben Renderer messen, der später zeichnet.</summary>
+    int MeasureDrawWidth(Graphics g, string s, Font f)
+    {
+        if (_glassOn)
+        {
+            using var sf = GlassSf(StringAlignment.Near);
+            return (int)Math.Ceiling(g.MeasureString(s, f, PointF.Empty, sf).Width);
+        }
+        return TextW(s, f);
+    }
+
     /// <summary>
     /// Glyph (wie 1.2.6: ▶ ■ ❚❚) + Text als eine Gruppe horizontal/vertikal zentriert; fester DPI-Abstand.
     /// </summary>
     void DrawCenteredGlyphLabel(Graphics g, Rectangle r, string glyph, string text, Font font, Color color)
     {
         int gap = Math.Max(1, S(5));
-        int gw = TextW(glyph, font);
-        int tw = TextW(text, font);
+        int gw = MeasureDrawWidth(g, glyph, font);
+        int tw = MeasureDrawWidth(g, text, font);
         int total = gw + gap + tw;
         int x = r.X + Math.Max(0, (r.Width - total) / 2);
-        var gr = new Rectangle(x, r.Y, gw, r.Height);
-        var tr = new Rectangle(x + gw + gap, r.Y, tw + S(2), r.Height);
+        var gr = new Rectangle(x, r.Y, Math.Max(gw, 1), r.Height);
+        // Restbreite für Text (NoWrap) – nie zu schmal durch Measure/Draw-Mismatch
+        int textLeft = x + gw + gap;
+        var tr = new Rectangle(textLeft, r.Y, Math.Max(tw + S(4), r.Right - textLeft), r.Height);
         if (_glassOn)
         {
             using var br = new SolidBrush(color);
-            using var sfC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
+            using var sfC = GlassSf(StringAlignment.Center);
+            using var sfL = GlassSf(StringAlignment.Near);
             g.DrawString(glyph, font, br, gr, sfC);
             g.DrawString(text, font, br, tr, sfL);
         }
@@ -534,24 +593,40 @@ sealed class MiniWindow : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         EnsureFonts();
-        var g = e.Graphics;
         if (_glassOn)
         {
-            // Nur Schwarz: DWM/Acrylic zeigt Blur + Tint. Kein Theme-Wash (der würde opak-grau).
-            g.Clear(Color.Black);
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.CompositingMode = CompositingMode.SourceOver;
+            // Gesamtes Client in 32bpp-Puffer, dann ein Blit – kein Flicker trotz ausem DoubleBuffer.
+            var sz = ClientSize;
+            if (_glassBuf == null || _glassBufSize != sz)
+            {
+                DisposeGlassBuf();
+                _glassBuf = new Bitmap(Math.Max(1, sz.Width), Math.Max(1, sz.Height), PixelFormat.Format32bppPArgb);
+                _glassBufSize = sz;
+            }
+            using (var g = Graphics.FromImage(_glassBuf))
+            {
+                // Reines Schwarz = Acrylic/ExtendFrame-Glas. Kein Theme-Wash.
+                g.Clear(Color.Black);
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Render(g);
+                using var pen = new Pen(Color.FromArgb(90, _theme.Line));
+                g.SmoothingMode = SmoothingMode.None;
+                g.DrawRectangle(pen, 0, 0, sz.Width - 1, sz.Height - 1);
+            }
+            e.Graphics.CompositingMode = CompositingMode.SourceCopy;
+            e.Graphics.DrawImageUnscaled(_glassBuf, 0, 0);
+            return;
         }
-        else
-        {
-            g.Clear(_theme.Bg);
-        }
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        Render(g);
-        // Feiner Rahmen (unter Windows 10 ohne abgerundete Ecken sichtbar)
-        using var pen = new Pen(_glassOn ? Color.FromArgb(90, _theme.Line) : _theme.Line);
-        g.SmoothingMode = SmoothingMode.None;
-        g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+
+        var g2 = e.Graphics;
+        g2.Clear(_theme.Bg);
+        g2.SmoothingMode = SmoothingMode.AntiAlias;
+        Render(g2);
+        using var pen2 = new Pen(_theme.Line);
+        g2.SmoothingMode = SmoothingMode.None;
+        g2.DrawRectangle(pen2, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
 
     static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -601,17 +676,12 @@ sealed class MiniWindow : Form
             if (_glassOn)
             {
                 using var br = new SolidBrush(c);
-                using var sf = new StringFormat(StringFormat.GenericTypographic)
-                {
-                    Alignment = fl.HasFlag(TextFormatFlags.HorizontalCenter) ? StringAlignment.Center
-                        : fl.HasFlag(TextFormatFlags.Right) ? StringAlignment.Far : StringAlignment.Near,
-                    LineAlignment = StringAlignment.Center,
-                    Trimming = StringTrimming.EllipsisCharacter,
-                    FormatFlags = StringFormatFlags.NoWrap,
-                };
-                g.DrawString(s, f, br, r, sf);
+                using var sf = GlassSf(
+                    fl.HasFlag(TextFormatFlags.HorizontalCenter) ? StringAlignment.Center
+                    : fl.HasFlag(TextFormatFlags.Right) ? StringAlignment.Far : StringAlignment.Near);
+                g.DrawString(s, f, br, (RectangleF)r, sf);
             }
-            else TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis);
+            else TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
 
         // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Akzent / Pin / Close
@@ -667,8 +737,11 @@ sealed class MiniWindow : Form
         {
             string time; Color c;
             if (stampedIn) { time = Format.Hms(st!.LiveNetMs(now)); c = onBreak ? th.Break : th.Text; }
-            else { time = "–:––:––"; c = th.Faint; }
-            Txt(time, _fTime, R(Pad, y, W - 2 * Pad, 44), c, TfCenter);
+            // ASCII-Bindestriche: En-Dash (–) wirkt unter GDI+-AntiAlias wie durchgestrichen/Punkte
+            else { time = "-:--:--"; c = th.Faint; }
+            var clockR = R(Pad, y, W - 2 * Pad, 44);
+            if (g != null) _clockRect = clockR;
+            Txt(time, _fTime, clockR, c, TfCenter);
         }
         y += 44;
 

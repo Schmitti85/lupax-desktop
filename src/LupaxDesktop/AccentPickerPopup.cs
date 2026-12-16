@@ -109,17 +109,7 @@ sealed class AccentPickerPopup : Form
                 BackColor = theme.Line,
             });
             y += S(10);
-            var glassTitle = new Label
-            {
-                Text = "Glas-Design",
-                Font = new Font("Segoe UI Semibold", 9.5f),
-                ForeColor = theme.Text,
-                BackColor = Color.Transparent,
-                AutoSize = true,
-                Location = new Point(pad, y),
-            };
-            Controls.Add(glassTitle);
-            y += glassTitle.PreferredHeight + S(4);
+            // Glas-Design: Toggle in der Kopfzeile + Slider (kein doppelter Titel)
             _glass = new GlassIntensityPanel(theme, glassIntensity, applyGlass, glassAvailable)
             {
                 Location = new Point(pad, y),

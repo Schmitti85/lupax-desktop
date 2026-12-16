@@ -254,7 +254,9 @@ sealed class TrayApp : ApplicationContext
     void OnTick()
     {
         if (_flash != null && DateTime.Now >= _flashUntil) { _flash = null; _win.UpdateView(); }
-        if (_win.Visible) _win.Invalidate();
+        // Live-Zeit: nur Uhr-Region invalidieren (bei Glas sonst Vollfenster-Flicker jede Sekunde)
+        else if (_win.Visible && State.Status?.StampedIn == true)
+            _win.InvalidateClock();
         UpdateTooltip();
         // Tray-Fortschrittsring höchstens einmal pro Minute neu zeichnen
         if (DateTime.Now - _lastTrayIconMinute >= TimeSpan.FromMinutes(1))

@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - "cursor/glass-fix-*"
+      - "cursor/glass-text-*"
+      - "cursor/*1-6-1*"
     paths:
       - "src/LupaxDesktop/**"
       - "src/Lupax.Core/GlassEffect.cs"

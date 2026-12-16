@@ -2,6 +2,12 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.6.1
+- Glas: GDI+-Text ohne Umbruch (Kommen/Gehen eine Zeile); Messung und Zeichnen mit demselben Renderer; Platzhalterzeit `-:--:--` statt En-Dash.
+- Glas: kein Sekunden-Vollfenster-Flicker mehr – Offscreen-Puffer (32bpp), `WM_ERASEBKGND` unterdrückt, Tick invalidiert nur die Uhr; Acrylic-Flags für sichtbaren Blur.
+- Akzentfarbe-Popup: Glas-Design mit Fluent-Toggle und Akzent-Slider (kein Standard-CheckBox/TrackBar).
+- Dialog „Arbeit starten“: Fluent-Zeitfeld (HH:MM, Chips Jetzt/−15/−30), themed Projekt-Dropdown mit Suche/Tooltip, Akzent-„Starten“ und dezentes „Abbrechen“, dunkle Titelleiste im Dark Mode.
+
 ## 1.6.0
 - Kommen öffnet den Dialog „Arbeit starten“ (wie Lupax): Startzeit vorgefüllt mit jetzt, optional Projekt (Dispositionen-Autofill bzw. Kein Projekt); Enter/Starten, Esc/Abbrechen.
 - Projektliste wie die Web-App (`GET …/staffs/current/projects/date/…`); gewähltes Projekt im POST als `entry.project`. Ohne Projekte entfällt das Feld.

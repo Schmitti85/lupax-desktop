@@ -215,7 +215,8 @@ static class Native
             var policy = new AccentPolicy
             {
                 AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
-                AccentFlags = 0,
+                // 2 = gesamte Fensterfläche (ohne Flags oft nur Rand / flacher Tint ohne Blur)
+                AccentFlags = 2,
                 GradientColor = abgr,
             };
             int size = Marshal.SizeOf<AccentPolicy>();

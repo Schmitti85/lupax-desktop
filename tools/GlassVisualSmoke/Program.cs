@@ -6,7 +6,8 @@ using Lupax.Core;
 
 // Visueller Smoke-Test für Acrylic-Glas (Windows). Schreibt PNGs nach --out=...
 // Hinweis: CopyFromScreen erfasst DWM-Blur oft nicht korrekt (schwarz/flach) –
-// die PNGs zeigen trotzdem, ob der Client schwarz/transparent vs. grau-opak ist.
+// die PNGs zeigen trotzdem, ob der Client schwarz/transparent vs. grau-opak ist,
+// und ob GDI+-Text (Kommen, Platzhalterzeit) einzeilig ohne En-Dash-Artefakte ist.
 
 static class Native
 {
@@ -38,7 +39,7 @@ static class Native
         }
         catch { }
         int abgr = (alpha << 24) | (tint.B << 16) | (tint.G << 8) | tint.R;
-        var policy = new AccentPolicy { AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND, AccentFlags = 0, GradientColor = abgr };
+        var policy = new AccentPolicy { AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND, AccentFlags = 2, GradientColor = abgr };
         int size = Marshal.SizeOf<AccentPolicy>();
         IntPtr p = Marshal.AllocHGlobal(size);
         try
@@ -62,7 +63,6 @@ static class Program
 
         ApplicationConfiguration.Initialize();
 
-        // Bunte „Desktop“-Fläche dahinter
         var wallpaper = new Form
         {
             Text = "Wallpaper",
@@ -87,7 +87,11 @@ static class Program
         wallpaper.Show();
         wallpaper.Refresh();
 
-        foreach (var (intensity, dark) in new[] { (0, false), (50, false), (100, false), (100, true) })
+        foreach (var (intensity, dark) in new[]
+        {
+            (0, false), (50, false), (100, false),
+            (0, true), (50, true), (100, true),
+        })
         {
             using var glass = new GlassPane(intensity, dark);
             glass.StartPosition = FormStartPosition.Manual;
@@ -95,15 +99,17 @@ static class Program
             glass.Show();
             glass.Refresh();
             Application.DoEvents();
-            Thread.Sleep(400);
+            Thread.Sleep(450);
             Capture(glass, Path.Combine(outDir, $"glass-i{intensity}-{(dark ? "dark" : "light")}.png"));
             glass.Close();
         }
 
         wallpaper.Close();
         File.WriteAllText(Path.Combine(outDir, "README.txt"),
-            "Glass visual smoke. If DWM blur captured correctly you should see the colourful backdrop through intensity 50/100.\n" +
-            "Many CI/RDP captures show black instead of blur — still useful to confirm no solid grey wash at high intensity.\n");
+            "Glass visual smoke (0/50/100 × light/dark).\n" +
+            "Expect: colourful backdrop visible through intensity 50/100 if DWM capture works;\n" +
+            "CI often shows black/flat instead of blur. Confirm no solid grey wash and\n" +
+            "that '▶ Kommen' is one line and placeholder '-:--:--' is clean ASCII.\n");
         Environment.Exit(0);
     }
 
@@ -121,6 +127,7 @@ sealed class GlassPane : Form
 {
     readonly int _intensity;
     readonly bool _dark;
+    Bitmap? _buf;
 
     public GlassPane(int intensity, bool dark)
     {
@@ -128,7 +135,7 @@ sealed class GlassPane : Form
         _dark = dark;
         Text = "Glass " + intensity;
         FormBorderStyle = FormBorderStyle.None;
-        Size = new Size(360, 260);
+        Size = new Size(360, 280);
         TopMost = true;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         bool glass = GlassEffect.IsEnabled(intensity);
@@ -137,6 +144,7 @@ sealed class GlassPane : Form
             BackColor = Color.Black;
             DoubleBuffered = false;
             SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
+            SetStyle(ControlStyles.Opaque, true);
         }
         else
         {
@@ -157,36 +165,120 @@ sealed class GlassPane : Form
         base.OnPaintBackground(e);
     }
 
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0014 && GlassEffect.IsEnabled(_intensity)) { m.Result = (IntPtr)1; return; }
+        base.WndProc(ref m);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics;
         bool glass = GlassEffect.IsEnabled(_intensity);
         if (glass)
         {
-            g.Clear(Color.Black); // kein Wash
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            if (_buf == null || _buf.Size != ClientSize)
+            {
+                _buf?.Dispose();
+                _buf = new Bitmap(Math.Max(1, Width), Math.Max(1, Height), PixelFormat.Format32bppPArgb);
+            }
+            using (var g = Graphics.FromImage(_buf))
+            {
+                g.Clear(Color.Black);
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                PaintContent(g, glass: true);
+            }
+            e.Graphics.CompositingMode = CompositingMode.SourceCopy;
+            e.Graphics.DrawImageUnscaled(_buf, 0, 0);
+            return;
         }
-        else g.Clear(BackColor);
 
+        var g2 = e.Graphics;
+        g2.Clear(BackColor);
+        g2.SmoothingMode = SmoothingMode.AntiAlias;
+        PaintContent(g2, glass: false);
+    }
+
+    void PaintContent(Graphics g, bool glass)
+    {
         var card = glass
             ? (_dark ? Color.FromArgb(55, 65, 85) : Color.FromArgb(255, 255, 255))
             : (_dark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249));
         using (var b = new SolidBrush(card))
-        using (var path = Round(new Rectangle(16, 70, Width - 32, 100), 12))
+        using (var path = Round(new Rectangle(16, 56, Width - 32, 88), 12))
             g.FillPath(b, path);
 
-        using var font = new Font("Segoe UI Semibold", 14f);
-        using var br = new SolidBrush(_dark ? Color.White : Color.FromArgb(15, 23, 42));
-        string label = $"Glas {GlassEffect.PercentLabel(_intensity)} · {(_dark ? "Dunkel" : "Hell")}";
+        // Großer grüner Kommen-Button – GDI+ NoWrap wie in MiniWindow
+        var btn = new Rectangle(16, 160, Width - 32, 48);
+        using (var b = new SolidBrush(Color.FromArgb(22, 163, 74)))
+        using (var path = Round(btn, 12))
+            g.FillPath(b, path);
+
+        using var btnFont = new Font("Segoe UI Semibold", 17f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var sf = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
+        };
+        string glyph = "▶", label = "Kommen";
+        float gw = g.MeasureString(glyph, btnFont, PointF.Empty, sf).Width;
+        float tw = g.MeasureString(label, btnFont, PointF.Empty, sf).Width;
+        float gap = 5f;
+        float total = gw + gap + tw;
+        float x = btn.X + Math.Max(0, (btn.Width - total) / 2f);
+        using var white = new SolidBrush(Color.White);
         if (glass)
-            g.DrawString(label, font, br, new RectangleF(16, 20, Width - 32, 40),
-                new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+        {
+            g.DrawString(glyph, btnFont, white, new RectangleF(x, btn.Y, gw + 2, btn.Height),
+                new StringFormat(sf) { Alignment = StringAlignment.Center });
+            g.DrawString(label, btnFont, white, new RectangleF(x + gw + gap, btn.Y, btn.Right - (x + gw + gap), btn.Height), sf);
+        }
         else
-            TextRenderer.DrawText(g, label, font, new Rectangle(16, 20, Width - 32, 40), br.Color,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        using var small = new Font("Segoe UI", 10f);
+        {
+            TextRenderer.DrawText(g, glyph + "  " + label, btnFont, btn, Color.White,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        using var clockFont = new Font("Segoe UI Semibold", 34f, FontStyle.Regular, GraphicsUnit.Pixel);
+        string clock = "-:--:--";
+        var clockR = new Rectangle(16, 8, Width - 32, 44);
+        if (glass)
+        {
+            using var faint = new SolidBrush(_dark ? Color.FromArgb(148, 163, 184) : Color.FromArgb(148, 163, 184));
+            using var csf = new StringFormat(StringFormat.GenericTypographic)
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                FormatFlags = StringFormatFlags.NoWrap,
+            };
+            g.DrawString(clock, clockFont, faint, clockR, csf);
+        }
+        else
+        {
+            TextRenderer.DrawText(g, clock, clockFont, clockR, Color.Gray,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        using var font = new Font("Segoe UI Semibold", 12f);
+        using var br = new SolidBrush(_dark ? Color.White : Color.FromArgb(15, 23, 42));
+        string label2 = $"Glas {GlassEffect.PercentLabel(_intensity)} · {(_dark ? "Dunkel" : "Hell")}";
+        if (glass)
+            g.DrawString(label2, font, br, new RectangleF(24, 70, Width - 48, 28),
+                new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap });
+        else
+            TextRenderer.DrawText(g, label2, font, new Rectangle(24, 70, Width - 48, 28), br.Color,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        using var small = new Font("Segoe UI", 9.5f);
         g.DrawString(glass ? "Blur should show colourful backdrop" : "Opaque (intensity 0)", small,
-            _dark ? Brushes.LightGray : Brushes.DimGray, new PointF(28, 110));
+            _dark ? Brushes.LightGray : Brushes.DimGray, new PointF(28, 104));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _buf?.Dispose();
+        base.Dispose(disposing);
     }
 
     static GraphicsPath Round(Rectangle r, int radius)
