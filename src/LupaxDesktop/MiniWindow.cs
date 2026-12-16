@@ -14,10 +14,10 @@ sealed class MiniWindow : Form
     const int LogicalWidth = 340;
     const int Pad = 16;
     const int RowH = 24;
-    /// <summary>Breite der sechs Kopf-Buttons (Kompakt, Theme, Akzent, Glas, Pin, Close) inkl. Abstände.</summary>
-    const int HeaderBtnsW = 152;
+    /// <summary>Breite der fünf Kopf-Buttons (Kompakt, Theme, Akzent, Pin, Close) inkl. Abstände.</summary>
+    const int HeaderBtnsW = 126;
 
-    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Glass, Progress }
+    enum Hit { None, Msg, Status, Title, Toggle, StartAt, Break, Prev, Next, Today, Compact, Pin, Close, Theme, Accent, Progress }
 
     readonly TrayApp _app;
     readonly Dictionary<Hit, Rectangle> _hits = new();
@@ -123,23 +123,27 @@ sealed class MiniWindow : Form
         bool ok = false;
         if (want && IsHandleCreated)
         {
-            // Tint nahe Theme-Hintergrund; Alpha aus Intensität (höher = gläserner)
-            var tint = _theme.Dark ? Color.FromArgb(15, 23, 42) : Color.FromArgb(248, 250, 252);
+            // Hell: weißlicher Tint, Dunkel: dunkler Tint; Alpha aus Intensität (hoch = sehr transparent)
+            var tint = _theme.Dark ? Color.FromArgb(20, 24, 36) : Color.FromArgb(255, 255, 255);
             ok = Native.TryEnableAcrylic(Handle, tint, GlassEffect.AcrylicTintAlpha(intensity));
         }
         if (want && ok)
         {
             _glassOn = true;
             GlassUnsupported = false;
-            // Schwarz + DwmExtendFrameIntoClientArea → Glas; UI mit Alpha darüber
+            // Schwarz + ExtendFrame = Glas. Kein opakes BackColor / kein DoubleBuffer darüber.
             BackColor = Color.Black;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
+            DoubleBuffered = false;
         }
         else
         {
             if (IsHandleCreated) Native.DisableAcrylic(Handle);
             _glassOn = false;
-            GlassUnsupported = want; // gewollt, aber fehlgeschlagen
+            GlassUnsupported = want;
             BackColor = _theme.Bg;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+            DoubleBuffered = true;
         }
         if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
         Invalidate();
@@ -148,12 +152,17 @@ sealed class MiniWindow : Form
     /// <summary>Ob Acrylic gerade aktiv ist (sichtbares Glas).</summary>
     public bool GlassActive => _glassOn;
 
-    Color PanelFill(Color solid)
+    /// <summary>Karten/Zeilen: bei Glas deckendere Fläche zur Lesbarkeit (nicht der Fenstertint).</summary>
+    Color CardFill(Color solid)
     {
         if (!_glassOn) return solid;
-        byte a = GlassEffect.PanelAlpha(_app.GlassIntensity);
-        return Color.FromArgb(a, solid);
+        // Opake „Milchglas“-Karten auf dem echten Blur (kein Alpha-Blend gegen Schwarz → Grau)
+        if (_theme.Dark)
+            return Theme.Blend(solid, Color.FromArgb(40, 48, 64), 0.35f);
+        return Theme.Blend(solid, Color.White, 0.55f);
     }
+
+    Color PanelFill(Color solid) => CardFill(solid);
 
     void EnsureFonts()
     {
@@ -415,10 +424,7 @@ sealed class MiniWindow : Form
     string? TipFor(Hit h) => h switch
     {
         Hit.Theme => "Darstellung: " + ThemeModes.Name(_app.ThemeMode) + " – klicken für " + ThemeModes.Name(ThemeModes.Next(_app.ThemeMode)),
-        Hit.Accent => "Akzentfarbe",
-        Hit.Glass => GlassEffect.IsEnabled(_app.GlassIntensity)
-            ? "Glas-Design: " + GlassEffect.PercentLabel(_app.GlassIntensity)
-            : "Glas-Design",
+        Hit.Accent => "Akzentfarbe" + (GlassEffect.IsEnabled(_app.GlassIntensity) ? " · Glas " + GlassEffect.PercentLabel(_app.GlassIntensity) : ""),
         Hit.Compact => _app.CompactMode ? "Wochenansicht anzeigen" : "Kompaktmodus",
         Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (über anderen Fenstern)" : "Immer im Vordergrund (Anheften)",
         Hit.Close => "In die Taskleiste ausblenden (Esc)",
@@ -463,8 +469,19 @@ sealed class MiniWindow : Form
         int x = r.X + Math.Max(0, (r.Width - total) / 2);
         var gr = new Rectangle(x, r.Y, gw, r.Height);
         var tr = new Rectangle(x + gw + gap, r.Y, tw + S(2), r.Height);
-        TextRenderer.DrawText(g, glyph, font, gr, color, TfCenter);
-        TextRenderer.DrawText(g, text, font, tr, color, TfLeft);
+        if (_glassOn)
+        {
+            using var br = new SolidBrush(color);
+            using var sfC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            using var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
+            g.DrawString(glyph, font, br, gr, sfC);
+            g.DrawString(text, font, br, tr, sfL);
+        }
+        else
+        {
+            TextRenderer.DrawText(g, glyph, font, gr, color, TfCenter);
+            TextRenderer.DrawText(g, text, font, tr, color, TfLeft);
+        }
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -512,7 +529,6 @@ sealed class MiniWindow : Form
             case Hit.Close: Hide(); break;
             case Hit.Theme: _app.SetThemeMode(ThemeModes.Next(_app.ThemeMode)); break;
             case Hit.Accent: _app.ShowAccentPicker(); break;
-            case Hit.Glass: _app.ShowGlassPicker(); break;
         }
     }
 
@@ -524,13 +540,10 @@ sealed class MiniWindow : Form
         var g = e.Graphics;
         if (_glassOn)
         {
-            // Schwarz = DWM-Glas; Theme-Wash mit Alpha darüber (Blur bleibt sichtbar)
+            // Nur Schwarz: DWM/Acrylic zeigt Blur + Tint. Kein Theme-Wash (der würde opak-grau).
             g.Clear(Color.Black);
-            g.CompositingMode = CompositingMode.SourceOver;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            byte a = GlassEffect.PanelAlpha(_app.GlassIntensity);
-            using var wash = new SolidBrush(Color.FromArgb(a, _theme.Bg));
-            g.FillRectangle(wash, ClientRectangle);
+            g.CompositingMode = CompositingMode.SourceOver;
         }
         else
         {
@@ -539,7 +552,7 @@ sealed class MiniWindow : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Render(g);
         // Feiner Rahmen (unter Windows 10 ohne abgerundete Ecken sichtbar)
-        using var pen = new Pen(_theme.Line);
+        using var pen = new Pen(_glassOn ? Color.FromArgb(90, _theme.Line) : _theme.Line);
         g.SmoothingMode = SmoothingMode.None;
         g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
@@ -584,15 +597,32 @@ sealed class MiniWindow : Form
         int W = LogicalWidth;
         int y = 12;
         Rectangle R(int x, int yy, int w, int h) => new(S(x), S(yy), S(w), S(h));
-        void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl) { if (g != null) TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis); }
+        void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl)
+        {
+            if (g == null) return;
+            // Bei Glas: GDI+ AntiAlias (ClearType/TextRenderer stanzt Löcher in den Blur)
+            if (_glassOn)
+            {
+                using var br = new SolidBrush(c);
+                using var sf = new StringFormat(StringFormat.GenericTypographic)
+                {
+                    Alignment = fl.HasFlag(TextFormatFlags.HorizontalCenter) ? StringAlignment.Center
+                        : fl.HasFlag(TextFormatFlags.Right) ? StringAlignment.Far : StringAlignment.Near,
+                    LineAlignment = StringAlignment.Center,
+                    Trimming = StringTrimming.EllipsisCharacter,
+                    FormatFlags = StringFormatFlags.NoWrap,
+                };
+                g.DrawString(s, f, br, r, sf);
+            }
+            else TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis);
+        }
 
-        // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Akzent / Glas / Pin / Close
+        // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Akzent / Pin / Close
         {
             var close = R(W - Pad - 22, y - 2, 22, 22);
             var pin = R(W - Pad - 48, y - 2, 22, 22);
-            var glassBtn = R(W - Pad - 74, y - 2, 22, 22);
-            var accentBtn = R(W - Pad - 100, y - 2, 22, 22);
-            var themeBtn = R(W - Pad - 126, y - 2, 22, 22);
+            var accentBtn = R(W - Pad - 74, y - 2, 22, 22);
+            var themeBtn = R(W - Pad - 100, y - 2, 22, 22);
             var compactBtn = R(W - Pad - HeaderBtnsW, y - 2, 22, 22);
             int brandW = (int)Math.Ceiling(TextW("LUPAX", _fBrand) / K) + 2;
             Txt("LUPAX", _fBrand, R(Pad, y, brandW, 18), th.Text, TfLeft);
@@ -609,7 +639,6 @@ sealed class MiniWindow : Form
 
                 _hits[Hit.Close] = close;
                 _hits[Hit.Pin] = pin;
-                _hits[Hit.Glass] = glassBtn;
                 _hits[Hit.Accent] = accentBtn;
                 _hits[Hit.Theme] = themeBtn;
                 _hits[Hit.Compact] = compactBtn;
@@ -621,13 +650,11 @@ sealed class MiniWindow : Form
                 };
                 string compactGlyph = _app.CompactMode ? FluentIcons.ChevronDown : FluentIcons.ChevronUp;
                 bool accentCustom = _app.AccentColorHex != null;
-                bool glassOn = GlassEffect.IsEnabled(_app.GlassIntensity);
                 foreach (var (hit, rect, glyph, color) in new[]
                 {
                     (Hit.Compact, compactBtn, compactGlyph, _app.CompactMode ? th.Accent : th.Muted),
                     (Hit.Theme, themeBtn, themeGlyph, th.Muted),
-                    (Hit.Accent, accentBtn, FluentIcons.Color, accentCustom ? th.Accent : th.Muted),
-                    (Hit.Glass, glassBtn, FluentIcons.Glass, glassOn ? th.Accent : th.Muted),
+                    (Hit.Accent, accentBtn, FluentIcons.Color, accentCustom || GlassEffect.IsEnabled(_app.GlassIntensity) ? th.Accent : th.Muted),
                     (Hit.Pin, pin, _app.AlwaysOnTop ? FluentIcons.Pin : FluentIcons.PinUnpin, _app.AlwaysOnTop ? th.Accent : th.Muted),
                     (Hit.Close, close, FluentIcons.ChromeClose, th.Muted),
                 })
@@ -813,7 +840,8 @@ sealed class MiniWindow : Form
             {
                 _hits[Hit.Today] = today;
                 bool tEn = IsHitEnabled(Hit.Today);
-                using var tb = new SolidBrush(_hover == Hit.Today && tEn ? th.Hover : (_down == Hit.Today && tEn ? Theme.Blend(th.Accent, th.Bg, 0.7f) : th.Bg));
+                Color todayBg = _hover == Hit.Today && tEn ? th.Hover : (_down == Hit.Today && tEn ? Theme.Blend(th.Accent, th.Bg, 0.7f) : th.Bg);
+                using var tb = new SolidBrush(CardFill(todayBg));
                 using var tp = RoundRect(today, S(11));
                 g.FillPath(tb, tp);
                 using var pen = new Pen(tEn ? th.Line : Blend(th.Line, th.Bg, 0.5f));

@@ -181,36 +181,41 @@ static class Native
     }
 
     /// <summary>
-    /// Acrylic-Blur hinter dem Fenster (Win10/11). Tint = ABGR über GradientColor.
-    /// Rückgabe false, wenn API/Transparenz nicht verfügbar.
+    /// Acrylic-Blur hinter dem Fenster.
+    /// Win11: SYSTEMBACKDROP Acrylic + Frame in Client (Schwarz = Glas).
+    /// Überall: SetWindowCompositionAttribute ACCENT_ENABLE_ACRYLICBLURBEHIND mit GradientColor AABBGGRR.
+    /// Der Client darf keine opake Fläche darüber malen – sonst bleibt nur Grau.
     /// </summary>
     public static bool TryEnableAcrylic(IntPtr hwnd, Color tint, byte alpha)
     {
         if (!SystemTransparencyEnabled()) return false;
-        // 1) Win11 Acrylic backdrop (optional)
+        bool any = false;
+
+        // 1) Win11 22H2+: Acrylic-Systembackdrop
         try
         {
             int acrylic = DWMSBT_TRANSIENTWINDOW;
-            _ = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref acrylic, sizeof(int));
+            if (DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref acrylic, sizeof(int)) == 0)
+                any = true;
         }
         catch { }
 
-        // 2) Frame in Client ziehen (Schwarz = Glasfläche)
+        // 2) Frame in Client: reine Schwarz-Pixel = Glas (Blur/Tint sichtbar)
         try
         {
             var m = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-            _ = DwmExtendFrameIntoClientArea(hwnd, ref m);
+            if (DwmExtendFrameIntoClientArea(hwnd, ref m) == 0) any = true;
         }
         catch { }
 
-        // 3) SetWindowCompositionAttribute – sichtbar auf Win10 und Win11
+        // 3) Composition Acrylic (Win10 + Win11) – Tint mit Alpha (AABBGGRR)
         try
         {
             int abgr = (alpha << 24) | (tint.B << 16) | (tint.G << 8) | tint.R;
             var policy = new AccentPolicy
             {
                 AccentState = ACCENT_ENABLE_ACRYLICBLURBEHIND,
-                AccentFlags = 2, // draw all borders
+                AccentFlags = 0,
                 GradientColor = abgr,
             };
             int size = Marshal.SizeOf<AccentPolicy>();
@@ -224,19 +229,18 @@ static class Native
                     Data = p,
                     SizeOfData = size,
                 };
-                if (SetWindowCompositionAttribute(hwnd, ref data) == 0)
-                {
-                    // Fallback: älteres Blur ohne Acrylic-Tint
-                    policy.AccentState = ACCENT_ENABLE_BLURBEHIND;
-                    Marshal.StructureToPtr(policy, p, false);
-                    data.Data = p;
-                    return SetWindowCompositionAttribute(hwnd, ref data) != 0;
-                }
-                return true;
+                if (SetWindowCompositionAttribute(hwnd, ref data) != 0)
+                    return true;
+                policy.AccentState = ACCENT_ENABLE_BLURBEHIND;
+                Marshal.StructureToPtr(policy, p, false);
+                if (SetWindowCompositionAttribute(hwnd, ref data) != 0)
+                    return true;
             }
             finally { Marshal.FreeHGlobal(p); }
         }
-        catch { return false; }
+        catch { }
+
+        return any;
     }
 
     /// <summary>Acrylic/Blur und Frame-Erweiterung zurücksetzen.</summary>

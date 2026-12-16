@@ -3,70 +3,7 @@ using Lupax.Core;
 namespace LupaxDesktop;
 
 /// <summary>
-/// Kleines Glas-Design-Popup: Ein/Aus + Intensitäts-Slider (live).
-/// Wird vom Kopf-Icon und vom Tray („Glas-Design…“) geöffnet.
-/// </summary>
-sealed class GlassPickerPopup : Form
-{
-    readonly Theme _th;
-    readonly GlassIntensityPanel _panel;
-
-    public GlassPickerPopup(Theme theme, int intensity, Action<int> apply, bool effectAvailable)
-    {
-        _th = theme;
-        Text = "Glas-Design";
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
-        TopMost = true;
-        AutoScaleMode = AutoScaleMode.None;
-        KeyPreview = true;
-        BackColor = theme.Bg;
-        Font = new Font("Segoe UI", 9f);
-        DoubleBuffered = true;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-
-        float dpi = DeviceDpi / 96f;
-        int S(int v) => (int)Math.Round(v * dpi);
-        int pad = S(12);
-        int w = S(240);
-
-        var title = new Label
-        {
-            Text = "Glas-Design",
-            Font = new Font("Segoe UI Semibold", 10f),
-            ForeColor = theme.Text,
-            BackColor = Color.Transparent,
-            AutoSize = true,
-            Location = new Point(pad, pad),
-        };
-        Controls.Add(title);
-
-        int y = pad + title.PreferredHeight + S(8);
-        _panel = new GlassIntensityPanel(theme, intensity, apply, effectAvailable)
-        {
-            Location = new Point(pad, y),
-            Width = w - 2 * pad,
-        };
-        Controls.Add(_panel);
-        y += _panel.Height + pad;
-        ClientSize = new Size(w, y);
-
-        Deactivate += (_, _) => { if (DialogResult == DialogResult.None) { DialogResult = DialogResult.Cancel; Close(); } };
-        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
-        Paint += (_, e) =>
-        {
-            using var pen = new Pen(_th.Line);
-            e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-        };
-    }
-
-    /// <summary>Externe Änderung (z. B. parallel geöffneter Akzent-Dialog) übernehmen.</summary>
-    public void SyncFrom(int intensity) => _panel.SyncFrom(intensity);
-}
-
-/// <summary>
-/// Gemeinsames Ein/Aus + TrackBar für GlasIntensity – im Glas-Popup und unter den Akzentfarben.
+/// Gemeinsames Ein/Aus + TrackBar für GlassIntensity – eingebettet unter den Akzentfarben.
 /// </summary>
 sealed class GlassIntensityPanel : Panel
 {
@@ -154,7 +91,6 @@ sealed class GlassIntensityPanel : Panel
         Controls.Add(_bar);
         y += _bar.Height + S(2);
 
-        // Labels ans rechte Ende koppeln, wenn Breite gesetzt wird
         Resize += (_, _) =>
         {
             _bar.Width = Math.Max(S(80), Width - S(52));

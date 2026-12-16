@@ -16,10 +16,9 @@ sealed class TrayApp : ApplicationContext
     readonly System.Windows.Forms.Timer _refreshTimer;
     readonly System.Windows.Forms.Timer _tickTimer;
     readonly ToolStripMenuItem _miThemeSystem, _miThemeLight, _miThemeDark, _miTheme;
-    readonly ToolStripMenuItem _miAccent, _miAccentWindows, _miGlass, _miAccentGlass;
+    readonly ToolStripMenuItem _miAccent, _miAccentWindows, _miAccentGlass;
     readonly List<ToolStripMenuItem> _miAccentPresets = new();
     readonly ToolStripMenuItem _miTarget;
-    GlassPickerPopup? _openGlassPopup;
     AccentPickerPopup? _openAccentPopup;
     readonly ToolStripMenuItem _miBreak, _miStartAt;
     readonly ToolStripMenuItem _miToggle, _miShow, _miTop, _miCompact, _miAutostart, _miOrg, _miCreds, _miRefresh, _miAutoUpdate, _miVersion, _miExit;
@@ -103,10 +102,9 @@ sealed class TrayApp : ApplicationContext
         _miAccent.DropDownItems.Add(_miAccentWindows);
         _miAccent.DropDownItems.Add(new ToolStripMenuItem("Eigene Farbe …", null, (_, _) => ChooseCustomAccentColor()));
         _miAccent.DropDownItems.Add(new ToolStripSeparator());
-        _miAccentGlass = new ToolStripMenuItem("Glas-Design …", null, (_, _) => ShowGlassPicker());
+        _miAccentGlass = new ToolStripMenuItem("Glas-Design …", null, (_, _) => ShowAccentPicker());
         _miAccent.DropDownItems.Add(_miAccentGlass);
         if (_miAccent.DropDown is ToolStripDropDownMenu accentDd) { accentDd.ShowImageMargin = false; accentDd.ShowCheckMargin = true; }
-        _miGlass = new ToolStripMenuItem("Glas-Design …", null, (_, _) => ShowGlassPicker());
         _miTarget = new ToolStripMenuItem("Soll-Arbeitszeit");
         foreach (var m in DailyProgress.PresetMinutes)
         {
@@ -121,7 +119,7 @@ sealed class TrayApp : ApplicationContext
         if (_miTarget.DropDown is ToolStripDropDownMenu targetDd) { targetDd.ShowImageMargin = false; targetDd.ShowCheckMargin = true; }
         _menu.Items.AddRange(new ToolStripItem[]
         {
-            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miAccent, _miGlass, _miTarget, new ToolStripSeparator(),
+            _miToggle, _miStartAt, _miBreak, _miShow, new ToolStripSeparator(), _miTop, _miCompact, _miAutostart, _miTheme, _miAccent, _miTarget, new ToolStripSeparator(),
             _miOrg, _miCreds, new ToolStripSeparator(), _miRefresh, _miAutoUpdate, _miVersion, new ToolStripSeparator(), _miExit,
         });
         _menu.Opening += (_, _) => UpdateMenu();
@@ -606,11 +604,9 @@ sealed class TrayApp : ApplicationContext
         _miAccentWindows.Checked = accent == null;
         foreach (var mi in _miAccentPresets)
             mi.Checked = accent != null && mi.Tag is string h && string.Equals(h, accent, StringComparison.OrdinalIgnoreCase);
-        string glassLabel = GlassEffect.IsEnabled(GlassIntensity)
+        _miAccentGlass.Text = GlassEffect.IsEnabled(GlassIntensity)
             ? "Glas-Design (" + GlassEffect.PercentLabel(GlassIntensity) + ") …"
             : "Glas-Design …";
-        _miGlass.Text = glassLabel;
-        _miAccentGlass.Text = glassLabel;
         int curTarget = Store.Settings.DailyTargetMinutes;
         bool fromApi = State.DailyTargetFromApi;
         _miTarget.Enabled = !fromApi; // API-Soll hat Vorrang; Menü nur wenn Einstellung gilt
@@ -741,7 +737,6 @@ sealed class TrayApp : ApplicationContext
         Store.Settings.GlassIntensity = intensity;
         Store.SaveSettings();
         _win.ApplyGlass();
-        _openGlassPopup?.SyncFrom(intensity);
         _openAccentPopup?.SyncGlass(intensity);
     }
 
@@ -751,8 +746,8 @@ sealed class TrayApp : ApplicationContext
         Rectangle anchor;
         if (_win.Visible && !_win.IsDisposed)
         {
-            // Unter dem Akzent-Button im Fenster (6. Icon von rechts: Close,Pin,Glas,Akzent → ~100px)
-            var screen = _win.PointToScreen(new Point(_win.ClientSize.Width - (int)Math.Round(112 * _win.DeviceDpi / 96f), (int)Math.Round(28 * _win.DeviceDpi / 96f)));
+            // Unter dem Akzent-Button (Close, Pin, Akzent → ~74px vom rechten Rand)
+            var screen = _win.PointToScreen(new Point(_win.ClientSize.Width - (int)Math.Round(86 * _win.DeviceDpi / 96f), (int)Math.Round(28 * _win.DeviceDpi / 96f)));
             anchor = new Rectangle(screen, Size.Empty);
         }
         else
@@ -782,37 +777,6 @@ sealed class TrayApp : ApplicationContext
             });
         }
         finally { _openAccentPopup = null; }
-    }
-
-    /// <summary>Glas-Design-Flyout (Kopf-Icon oder Tray „Glas-Design…“).</summary>
-    public void ShowGlassPicker()
-    {
-        Rectangle anchor;
-        if (_win.Visible && !_win.IsDisposed)
-        {
-            // Unter dem Glas-Button (Close, Pin, Glas → ~74px vom rechten Rand)
-            var screen = _win.PointToScreen(new Point(_win.ClientSize.Width - (int)Math.Round(86 * _win.DeviceDpi / 96f), (int)Math.Round(28 * _win.DeviceDpi / 96f)));
-            anchor = new Rectangle(screen, Size.Empty);
-        }
-        else
-        {
-            anchor = new Rectangle(Cursor.Position, Size.Empty);
-        }
-        using var popup = new GlassPickerPopup(CurrentTheme, GlassIntensity, SetGlassIntensity, GlassEffectAvailable);
-        _openGlassPopup = popup;
-        try
-        {
-            WithWindowHeld(() =>
-            {
-                popup.Location = new Point(anchor.X - popup.Width + (int)Math.Round(22 * popup.DeviceDpi / 96f), anchor.Y);
-                var wa = Screen.FromPoint(popup.Location).WorkingArea;
-                popup.Left = Math.Max(wa.Left, Math.Min(popup.Left, wa.Right - popup.Width));
-                popup.Top = Math.Max(wa.Top, Math.Min(popup.Top, wa.Bottom - popup.Height));
-                popup.ShowDialog(_win.Visible ? _win : null);
-                return true;
-            });
-        }
-        finally { _openGlassPopup = null; }
     }
 
     void ChooseCustomAccentColor()

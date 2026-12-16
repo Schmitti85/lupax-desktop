@@ -1,6 +1,6 @@
 # Lupax Desktop
 
-**Version 1.5.0**
+**Version 1.5.1**
 
 Lupax Desktop ist eine kleine Stempeluhr für Lupax in der Windows-Taskleiste. Sie ist die Windows-Version des Lupax-Scriptile-Widgets vom iPhone und spricht dieselbe Lupax-Schnittstelle an wie das Widget.
 
@@ -32,9 +32,8 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
   - Nach Updates suchen …
   - Automatisch nach Updates suchen (an/aus)
   - Soll-Arbeitszeit (6 / 7 / 7,5 / 8 / 8,5 / 9 h oder eigene; greift, wenn die API kein Tagesziel liefert)
-  - Akzentfarbe (Presets, Windows-Akzent oder eigene Farbe; darunter auch Glas-Design)
-  - Glas-Design … (Ein/Aus und Intensität 0–100 %, Acrylic-Blur)
-  - Versionsanzeige, z. B. „Lupax Desktop v1.5.0“
+  - Akzentfarbe (Presets, Windows-Akzent oder eigene Farbe; darunter Glas-Design Ein/Aus und Intensität)
+  - Versionsanzeige, z. B. „Lupax Desktop v1.5.1“
   - Beenden
 - **Mini-Fenster**, aufgebaut wie das große iOS-Widget:
   - „LUPAX“ oben links, daneben farbig der Stempelstatus (● Eingestempelt / Pause / Nicht eingestempelt / …); bei Platzmangel mit „…“ und Tooltip.
@@ -57,8 +56,8 @@ Versionshinweise stehen in [`CHANGELOG.md`](CHANGELOG.md). Der Release-Workflow 
     - Du kannst bis zu 52 Wochen zurück, aber nicht in die Zukunft.
     - Der heutige Tag ist hervorgehoben. Samstag und Sonntag erscheinen immer; leere Wochenend-Zeilen sind etwas blasser.
   - **Kompaktmodus:** blendet Kontostand und Wochenansicht aus und macht das Fenster niedriger (Kopf-Status, Zeit, Buttons und Meldung bleiben). Umschalten über den Pfeil oben rechts neben Darstellung oder über das Tray-Menü. Die Oberkante bleibt stehen; die Höhe animiert sanft (wenn Windows-Animationseffekte an sind).
-  - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Akzentfarbe, Glas-Design, Anheften und Schließen. Der Status neben „LUPAX“ wird bei Platzmangel mit „…“ gekürzt.
-  - Unter Windows 11: abgerundete Ecken; Akzentfarbe (Windows oder selbst gewählt) für Primäraktionen, Fortschritt, heutige Zeile und Tray-Ring. Optional Glas-Design (Acrylic-Blur, Intensität in `settings.json` als `GlassIntensity`).
+  - Oben rechts: Fluent-Icons für Kompakt, Darstellung, Akzentfarbe, Anheften und Schließen. Der Status neben „LUPAX“ wird bei Platzmangel mit „…“ gekürzt.
+  - Unter Windows 11: abgerundete Ecken; Akzentfarbe (Windows oder selbst gewählt) für Primäraktionen, Fortschritt, heutige Zeile und Tray-Ring. Optional Glas-Design (Acrylic-Blur hinter dem Fenster, Intensität in `settings.json` als `GlassIntensity`) – einstellbar im Akzentfarben-Popup.
   - Tasten: ← → blättern, Pos1 = aktuelle Woche, F5 = aktualisieren, Esc = ausblenden.
 - **Fensterverhalten:**
   - Ohne gespeicherte Position erscheint das Fenster unten rechts über der Taskleiste.

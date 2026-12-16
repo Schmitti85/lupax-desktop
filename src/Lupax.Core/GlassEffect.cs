@@ -2,6 +2,7 @@ namespace Lupax.Core;
 
 /// <summary>
 /// Glas-Design: Intensität 0–100 (0 = aus / deckend). Reine Logik für Tests und UI.
+/// Acrylic-Tint-Alpha steuert die DWM-/Composition-Tint-Deckkraft (niedriger = mehr Blur sichtbar).
 /// </summary>
 public static class GlassEffect
 {
@@ -14,25 +15,27 @@ public static class GlassEffect
     public static bool IsEnabled(int intensity) => Clamp(intensity) > 0;
 
     /// <summary>
-    /// Alpha des DWM-Acrylic-Tints (0–255). Intensität hoch → Tint schwächer (gläserner).
-    /// Bei 0 irrelevant (Glas aus).
+    /// Alpha des Acrylic-Tints (0–255) für GradientColor / Backdrop.
+    /// Intensität hoch → Tint sehr schwach, Blur klar sichtbar.
+    /// 1 % ≈ 150, 50 % ≈ 85, 100 % ≈ 28.
     /// </summary>
     public static byte AcrylicTintAlpha(int intensity)
     {
         int i = Clamp(intensity);
         if (i <= 0) return 255;
-        // 1 % → ~220, 100 % → ~55 (Blur bleibt sichtbar, UI lesbar)
-        return (byte)Math.Clamp(220 - (i * 165 / 100), 55, 220);
+        // Linear: 150 → 28
+        return (byte)Math.Clamp(150 - (i * 122 / 100), 28, 150);
     }
 
     /// <summary>
-    /// Deckkraft der gezeichneten Flächen über dem Glas (0–255). Höhere Intensität → etwas transparentere Panels.
+    /// Empfohlene Deckkraft für Karten/Zeilen über dem Glas (stärker als der Fenstertint, Lesbarkeit).
+    /// 1 % ≈ 230, 100 % ≈ 175.
     /// </summary>
-    public static byte PanelAlpha(int intensity)
+    public static byte CardAlpha(int intensity)
     {
         int i = Clamp(intensity);
         if (i <= 0) return 255;
-        return (byte)Math.Clamp(245 - (i * 70 / 100), 160, 245);
+        return (byte)Math.Clamp(230 - (i * 55 / 100), 175, 230);
     }
 
     /// <summary>Kurztext für Slider, z. B. „45 %“.</summary>

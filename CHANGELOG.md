@@ -2,6 +2,11 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.5.1
+- Glas-Design repariert: Client bleibt schwarz/transparent, damit Acrylic den Desktop wirklich unscharf zeigt (kein opaker Grau-Wash mehr); Double-Buffering bei Glas aus; Text per GDI+-AntiAlias.
+- Intensität 100 % deutlich transparenter (hell und dunkel); Karten/Wochenzeilen etwas deckender für Lesbarkeit.
+- Glas nur noch im Akzentfarben-Popup und unter Tray „Akzentfarbe → Glas-Design …“ (kein separates Kopf-Icon / Tray-Eintrag).
+
 ## 1.5.0
 - Glas-Design: sichtbarer Acrylic-Blur für das Mini-Fenster (nicht Mica), Intensität 0–100 % (0 = deckend wie bisher).
 - Steuerung per Kopf-Icon (Flyout mit Ein/Aus und Slider), Tray „Glas-Design …“ und im Akzentfarben-Bereich (Popup und Untermenü); alle Stellen teilen sich `GlassIntensity` und aktualisieren live.
