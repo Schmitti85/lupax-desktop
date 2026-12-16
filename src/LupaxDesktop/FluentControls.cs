@@ -39,271 +39,6 @@ static class FluentDraw
     }
 }
 
-/// <summary>Win11-artiger Toggle (Pill + Knob), Akzent wenn an.</summary>
-sealed class FluentToggle : Control
-{
-    readonly Theme _th;
-    bool _on, _hover;
-    float _knobT; // 0 = aus, 1 = an
-    System.Windows.Forms.Timer? _anim;
-
-    public bool Checked
-    {
-        get => _on;
-        set
-        {
-            if (_on == value) return;
-            _on = value;
-            StartAnim();
-            CheckedChanged?.Invoke(this, EventArgs.Empty);
-        }
-    }
-
-    public event EventHandler? CheckedChanged;
-
-    public FluentToggle(Theme th, bool on)
-    {
-        _th = th;
-        _on = on;
-        _knobT = on ? 1f : 0f;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
-        BackColor = Color.Transparent;
-        TabStop = true;
-        Cursor = Cursors.Hand;
-        Size = new Size(40, 22);
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) { _anim?.Stop(); _anim?.Dispose(); }
-        base.Dispose(disposing);
-    }
-
-    void StartAnim()
-    {
-        _anim ??= new System.Windows.Forms.Timer { Interval = 15 };
-        _anim.Tick -= OnAnim;
-        _anim.Tick += OnAnim;
-        _anim.Start();
-    }
-
-    void OnAnim(object? sender, EventArgs e)
-    {
-        float target = _on ? 1f : 0f;
-        _knobT += (target - _knobT) * 0.35f;
-        if (Math.Abs(_knobT - target) < 0.02f) { _knobT = target; _anim?.Stop(); }
-        Invalidate();
-    }
-
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
-    protected override void OnClick(EventArgs e) { base.OnClick(e); if (Enabled) Checked = !Checked; }
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (!Enabled) return;
-        if (e.KeyCode is Keys.Space or Keys.Enter) { Checked = !Checked; e.Handled = true; }
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? _th.Bg);
-        float dpi = DeviceDpi / 96f;
-        int h = Math.Max(18, (int)Math.Round(20 * dpi));
-        int w = Math.Max(34, (int)Math.Round(40 * dpi));
-        if (Width != w || Height != h) Size = new Size(w, h);
-        var track = new Rectangle(0, Math.Max(0, (Height - h) / 2), w - 1, h - 1);
-        Color onFill = Enabled ? _th.Accent : Theme.Blend(_th.Accent, _th.Bg, 0.55f);
-        Color offFill = Enabled
-            ? (_th.Dark ? Color.FromArgb(70, 80, 100) : Color.FromArgb(200, 210, 220))
-            : Theme.Blend(_th.Line, _th.Bg, 0.4f);
-        Color fill = Theme.Blend(offFill, onFill, _knobT);
-        if (_hover && Enabled) fill = ControlPaint.Light(fill, 0.08f);
-        FluentDraw.FillRound(g, track, track.Height / 2, fill);
-
-        int knob = track.Height - 4;
-        float travel = track.Width - knob - 4;
-        float kx = track.X + 2 + travel * _knobT;
-        var kr = new RectangleF(kx, track.Y + 2, knob, knob);
-        using var kb = new SolidBrush(Enabled ? Color.White : Theme.Blend(Color.White, _th.Bg, 0.35f));
-        g.FillEllipse(kb, kr);
-        if (Focused && ShowFocusCues)
-        {
-            using var pen = new Pen(_th.Accent, 1.5f) { DashStyle = DashStyle.Dot };
-            g.DrawEllipse(pen, Rectangle.Inflate(Rectangle.Round(kr), 1, 1));
-        }
-    }
-}
-
-/// <summary>Dünner Akzent-Slider (0–100), ohne WinForms-TrackBar-Weißfläche.</summary>
-sealed class FluentSlider : Control
-{
-    readonly Theme _th;
-    int _min, _max, _value;
-    bool _hover, _drag, _thumbHover;
-
-    public int Minimum { get => _min; set { _min = value; Invalidate(); } }
-    public int Maximum { get => _max; set { _max = Math.Max(_min, value); Invalidate(); } }
-    public int Value
-    {
-        get => _value;
-        set
-        {
-            int v = Math.Clamp(value, _min, _max);
-            if (v == _value) return;
-            _value = v;
-            ValueChanged?.Invoke(this, EventArgs.Empty);
-            Invalidate();
-        }
-    }
-
-    public event EventHandler? ValueChanged;
-
-    public FluentSlider(Theme th, int min, int max, int value)
-    {
-        _th = th;
-        _min = min;
-        _max = max;
-        _value = Math.Clamp(value, min, max);
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
-        BackColor = Color.Transparent;
-        TabStop = true;
-        Cursor = Cursors.Hand;
-        Height = 28;
-    }
-
-    float Dpi => DeviceDpi / 96f;
-    int S(int v) => (int)Math.Round(v * Dpi);
-
-    Rectangle TrackRect
-    {
-        get
-        {
-            int padX = S(7), padY = (Height - S(4)) / 2;
-            return new Rectangle(padX, padY, Math.Max(1, Width - padX * 2), S(4));
-        }
-    }
-
-    float ThumbX
-    {
-        get
-        {
-            var t = TrackRect;
-            if (_max <= _min) return t.X;
-            float f = (_value - _min) / (float)(_max - _min);
-            return t.X + f * t.Width;
-        }
-    }
-
-    Rectangle ThumbRect
-    {
-        get
-        {
-            int d = S(14);
-            int x = (int)Math.Round(ThumbX - d / 2f);
-            return new Rectangle(x, (Height - d) / 2, d, d);
-        }
-    }
-
-    void SetFromX(int x)
-    {
-        var t = TrackRect;
-        float f = t.Width <= 0 ? 0 : Math.Clamp((x - t.X) / (float)t.Width, 0, 1);
-        Value = _min + (int)Math.Round(f * (_max - _min));
-    }
-
-    protected override void OnMouseDown(MouseEventArgs e)
-    {
-        base.OnMouseDown(e);
-        if (!Enabled || e.Button != MouseButtons.Left) return;
-        Focus();
-        _drag = true;
-        SetFromX(e.X);
-        Capture = true;
-        Invalidate();
-    }
-
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        base.OnMouseMove(e);
-        if (_drag) SetFromX(e.X);
-        bool th = ThumbRect.Contains(e.Location);
-        if (th != _thumbHover) { _thumbHover = th; Invalidate(); }
-    }
-
-    protected override void OnMouseUp(MouseEventArgs e)
-    {
-        base.OnMouseUp(e);
-        if (e.Button != MouseButtons.Left) return;
-        _drag = false;
-        Capture = false;
-        Invalidate();
-    }
-
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; _thumbHover = false; Invalidate(); }
-
-    protected override void OnMouseWheel(MouseEventArgs e)
-    {
-        base.OnMouseWheel(e);
-        if (!Enabled) return;
-        int step = ModifierKeys.HasFlag(Keys.Control) ? 10 : 1;
-        Value = _value + (e.Delta > 0 ? step : -step);
-        ((HandledMouseEventArgs)e).Handled = true;
-    }
-
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (!Enabled) return;
-        switch (e.KeyCode)
-        {
-            case Keys.Left:
-            case Keys.Down: Value = _value - 1; e.Handled = true; break;
-            case Keys.Right:
-            case Keys.Up: Value = _value + 1; e.Handled = true; break;
-            case Keys.PageDown: Value = _value - 10; e.Handled = true; break;
-            case Keys.PageUp: Value = _value + 10; e.Handled = true; break;
-            case Keys.Home: Value = _min; e.Handled = true; break;
-            case Keys.End: Value = _max; e.Handled = true; break;
-        }
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? _th.Bg);
-        var track = TrackRect;
-        Color trackBg = Enabled
-            ? (_th.Dark ? Color.FromArgb(55, 65, 85) : Color.FromArgb(226, 232, 240))
-            : Theme.Blend(_th.Line, _th.Bg, 0.5f);
-        FluentDraw.FillRound(g, track, track.Height / 2, trackBg);
-
-        if (_max > _min && _value > _min)
-        {
-            float f = (_value - _min) / (float)(_max - _min);
-            var fill = new Rectangle(track.X, track.Y, Math.Max(track.Height, (int)Math.Round(track.Width * f)), track.Height);
-            Color accent = Enabled ? _th.Accent : Theme.Blend(_th.Accent, _th.Bg, 0.5f);
-            FluentDraw.FillRound(g, fill, track.Height / 2, accent);
-        }
-
-        var thumb = ThumbRect;
-        Color thumbFill = Enabled ? (_th.Dark ? Color.White : Color.White) : Theme.Blend(Color.White, _th.Bg, 0.4f);
-        Color ring = Enabled ? _th.Accent : _th.Muted;
-        if ((_hover || _thumbHover || _drag) && Enabled)
-            thumbFill = ControlPaint.Light(_th.Accent, 0.55f);
-        using (var b = new SolidBrush(thumbFill))
-            g.FillEllipse(b, thumb);
-        using (var pen = new Pen(ring, _drag || _thumbHover ? 2.2f : 1.6f))
-            g.DrawEllipse(pen, thumb);
-        if (Focused && ShowFocusCues && Enabled)
-            ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(thumb, 3, 3));
-    }
-}
-
 /// <summary>Primär- (Akzent) oder Sekundär-Button im Fluent-Look.</summary>
 sealed class FluentButton : Control, IButtonControl
 {
@@ -384,7 +119,7 @@ sealed class FluentButton : Control, IButtonControl
     }
 }
 
-/// <summary>Kleine Chip-Schaltfläche (z. B. „Jetzt“, „−15 min“).</summary>
+/// <summary>Kleine Chip-Schaltfläche (z. B. „Jetzt“, „-15 min“).</summary>
 sealed class FluentChip : Control
 {
     readonly Theme _th;
@@ -394,12 +129,14 @@ sealed class FluentChip : Control
     {
         _th = th;
         Text = text;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
         BackColor = Color.Transparent;
         Cursor = Cursors.Hand;
         Font = new Font("Segoe UI", 8.5f);
-        Size = new Size(64, 24);
+        Size = new Size(72, 26);
+        MinimumSize = new Size(56, 26);
         TabStop = false;
+        Margin = new Padding(0, 0, 8, 0);
     }
 
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
@@ -407,16 +144,30 @@ sealed class FluentChip : Control
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { _down = true; Invalidate(); } }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _down = false; Invalidate(); }
 
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
+        e.Graphics.FillRectangle(b, ClientRectangle);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        Color bg = _down ? Theme.Blend(_th.Accent, _th.Bg, 0.75f) : _hover ? _th.Hover : (_th.Dark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249));
-        FluentDraw.FillRound(g, r, Height / 2, bg);
-        FluentDraw.StrokeRound(g, r, Height / 2, _hover || _down ? _th.Accent : _th.Line);
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        using (var b = new SolidBrush(Parent?.BackColor ?? _th.Bg))
+            g.FillRectangle(b, ClientRectangle);
+        // Inset 1px so AA stroke stays inside the control bounds
+        var r = new Rectangle(1, 1, Width - 3, Height - 3);
+        int rad = Math.Max(6, r.Height / 2);
+        Color bg = _down ? Theme.Blend(_th.Accent, _th.Bg, 0.78f)
+            : _hover ? _th.Hover
+            : (_th.Dark ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249));
+        Color border = _hover || _down ? Theme.Blend(_th.Accent, _th.Line, 0.45f) : _th.Line;
+        FluentDraw.FillRound(g, r, rad, bg);
+        FluentDraw.StrokeRound(g, r, rad, border, 1f);
         TextRenderer.DrawText(g, Text, Font, r, _th.Text,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
     }
 }
 
@@ -438,11 +189,18 @@ sealed class FluentTimeEdit : Control
         _th = th;
         _hour = Math.Clamp(hour, 0, 23);
         _minute = Math.Clamp(minute, 0, 59);
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.Transparent;
         TabStop = true;
         Font = new Font("Segoe UI Semibold", 16f);
         Size = new Size(140, 40);
         Cursor = Cursors.IBeam;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        using var b = new SolidBrush(Parent?.BackColor ?? _th.Bg);
+        e.Graphics.FillRectangle(b, ClientRectangle);
     }
 
     public void SetTime(int hour, int minute)
@@ -549,29 +307,35 @@ sealed class FluentTimeEdit : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        int rad = Math.Max(8, Height / 4);
+        // Ecken mit Dialog-Hintergrund füllen, damit keine eckigen Artefakte am runden Rand bleiben
+        using (var bg = new SolidBrush(Parent?.BackColor ?? _th.Bg))
+            g.FillRectangle(bg, ClientRectangle);
+
+        var r = new Rectangle(1, 1, Width - 3, Height - 3);
+        int rad = Math.Max(8, r.Height / 2 - 2);
         FluentDraw.FillRound(g, r, rad, _th.InputBg);
         Color border = _focused ? _th.Accent : _hover ? Theme.Blend(_th.Accent, _th.Line, 0.5f) : _th.Line;
-        FluentDraw.StrokeRound(g, r, rad, border, _focused ? 1.8f : 1f);
+        FluentDraw.StrokeRound(g, r, rad, border, _focused ? 1.6f : 1f);
 
         string hh = _focusPart == 0 && _buf.Length > 0 ? _buf : _hour.ToString("00");
         string mm = _focusPart == 1 && _buf.Length > 0 ? _buf : _minute.ToString("00");
 
         using var font = new Font("Segoe UI Semibold", Math.Max(12f, Height * 0.42f), FontStyle.Regular, GraphicsUnit.Pixel);
         int mid = Width / 2;
-        var hr = new Rectangle(4, 0, mid - 10, Height);
-        var mr = new Rectangle(mid + 2, 0, mid - 10, Height);
+        int segPadX = 8, segPadY = 7;
+        var hr = new Rectangle(segPadX, 0, mid - segPadX - 4, Height);
+        var mr = new Rectangle(mid + 4, 0, Width - mid - segPadX - 4, Height);
         if (_focused)
         {
             var sel = _focusPart == 0 ? hr : mr;
-            using var sb = new SolidBrush(Color.FromArgb(40, _th.Accent));
-            g.FillRectangle(sb, Rectangle.Inflate(sel, -2, -6));
+            var pill = new Rectangle(sel.X + 2, segPadY, Math.Max(8, sel.Width - 4), Height - segPadY * 2);
+            FluentDraw.FillRound(g, pill, pill.Height / 2, Color.FromArgb(55, _th.Accent));
         }
-        TextRenderer.DrawText(g, hh, font, hr, _th.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, ":", font, new Rectangle(mid - 6, 0, 12, Height), _th.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, mm, font, mr, _th.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, hh, font, hr, _th.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        TextRenderer.DrawText(g, ":", font, new Rectangle(mid - 6, 0, 12, Height), _th.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        TextRenderer.DrawText(g, mm, font, mr, _th.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
     }
 }
 

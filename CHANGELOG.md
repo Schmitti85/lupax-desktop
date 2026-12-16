@@ -2,6 +2,10 @@
 
 Kurze Hinweise zu jeder Version. Der Release-Workflow übernimmt den Abschnitt `## X.Y.Z` als GitHub-Release-Text; die App zeigt ihn im Update-Popup.
 
+## 1.6.2
+- Glas-Design entfernt (Acrylic, Einstellung, Akzentfarbe-Popup und Tray-Eintrag).
+- Dialog „Arbeit starten“: Zeitfeld ohne eckige Rand-Artefakte, zentrierte Segment-Markierung, Chips auf einer Linie mit gleichen Abständen; Hell- und Dunkelmodus.
+
 ## 1.6.1
 - Glas: GDI+-Text ohne Umbruch (Kommen/Gehen eine Zeile); Messung und Zeichnen mit demselben Renderer; Platzhalterzeit `-:--:--` statt En-Dash.
 - Glas: kein Sekunden-Vollfenster-Flicker mehr – Offscreen-Puffer (32bpp), `WM_ERASEBKGND` unterdrückt, Tick invalidiert nur die Uhr; Acrylic-Flags für sichtbaren Blur.

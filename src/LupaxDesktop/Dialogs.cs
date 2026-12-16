@@ -164,7 +164,7 @@ sealed class OrgDialog : Form
 /// „Arbeit starten“ wie die Lupax-Web-App: Startzeit (heute, nicht Zukunft) + optionales Projekt.
 /// Fluent-Steuerung (Zeitfeld, Dropdown, Akzent-Buttons). Enter/Starten, Esc/Abbrechen.
 /// </summary>
-sealed class StartWorkDialog : Form
+public sealed class StartWorkDialog : Form
 {
     readonly Theme _th;
     readonly FluentTimeEdit _time;
@@ -223,34 +223,54 @@ sealed class StartWorkDialog : Form
             Margin = new Padding(0, 0, 0, 4),
         };
 
+        int timeH = S(40), chipH = S(26), chipGap = S(8);
         _time = new FluentTimeEdit(theme, now.Hour, now.Minute)
         {
-            Size = new Size(S(132), S(40)),
-            Margin = new Padding(0, 0, 0, 0),
+            Size = new Size(S(132), timeH),
+            Location = new Point(0, 0),
+            Margin = Padding.Empty,
         };
         _time.ValueChanged += (_, _) => CheckStart(false);
 
-        var timeRow = new FlowLayoutPanel
-        {
-            AutoSize = true, WrapContents = false, BackColor = Color.Transparent,
-            Margin = new Padding(0, 0, 0, 4),
-        };
         var uhr = new Label
         {
             Text = "Uhr", AutoSize = true, ForeColor = theme.Muted, BackColor = Color.Transparent,
-            Margin = new Padding(S(10), S(12), 0, 0),
+        };
+        var timeRow = new Panel
+        {
+            Size = new Size(contentW, timeH),
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, S(6)),
         };
         timeRow.Controls.Add(_time);
         timeRow.Controls.Add(uhr);
+        // „Uhr“ vertikal zur Zeitfeld-Mitte ausrichten (nach PreferredSize)
+        uhr.Location = new Point(_time.Right + S(10), Math.Max(0, (_time.Height - uhr.PreferredHeight) / 2));
 
         var chips = new FlowLayoutPanel
         {
-            AutoSize = true, WrapContents = false, BackColor = Color.Transparent,
-            Margin = new Padding(0, 0, 0, 10),
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, S(10)),
+            Padding = Padding.Empty,
         };
-        var chipNow = new FluentChip(theme, "Jetzt") { Size = new Size(S(56), S(24)), Margin = new Padding(0, 0, S(6), 0) };
-        var chip15 = new FluentChip(theme, "−15 min") { Size = new Size(S(68), S(24)), Margin = new Padding(0, 0, S(6), 0) };
-        var chip30 = new FluentChip(theme, "−30 min") { Size = new Size(S(68), S(24)) };
+        // ASCII-Minus (kein U+2212), gleiche Höhe/Abstände, linksbündig unter dem Zeitfeld
+        FluentChip MakeChip(string text, int width)
+        {
+            var c = new FluentChip(theme, text)
+            {
+                Size = new Size(width, chipH),
+                Margin = new Padding(0, 0, chipGap, 0),
+                Anchor = AnchorStyles.Left | AnchorStyles.Top,
+            };
+            return c;
+        }
+        var chipNow = MakeChip("Jetzt", S(56));
+        var chip15 = MakeChip("-15 min", S(72));
+        var chip30 = MakeChip("-30 min", S(72));
+        chip30.Margin = new Padding(0); // letzter Chip ohne Extra-Abstand
         chipNow.Click += (_, _) =>
         {
             var n = DateTime.Now;
@@ -297,15 +317,16 @@ sealed class StartWorkDialog : Form
             Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent,
             Margin = new Padding(0, 8, 0, 0),
         };
+        int btnH = S(34);
         _cancel = new FluentButton(theme, "Abbrechen", primary: false)
         {
-            Size = new Size(S(100), S(34)),
+            Size = new Size(S(100), btnH),
             DialogResult = DialogResult.Cancel,
             Margin = new Padding(S(8), 0, 0, 0),
         };
         _ok = new FluentButton(theme, "Starten", primary: true)
         {
-            Size = new Size(S(108), S(34)),
+            Size = new Size(S(108), btnH),
             Margin = new Padding(0),
         };
         _ok.Click += (_, _) => { if (CheckStart(true)) { DialogResult = DialogResult.OK; Close(); } };

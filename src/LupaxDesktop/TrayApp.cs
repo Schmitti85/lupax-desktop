@@ -16,7 +16,7 @@ sealed class TrayApp : ApplicationContext
     readonly System.Windows.Forms.Timer _refreshTimer;
     readonly System.Windows.Forms.Timer _tickTimer;
     readonly ToolStripMenuItem _miThemeSystem, _miThemeLight, _miThemeDark, _miTheme;
-    readonly ToolStripMenuItem _miAccent, _miAccentWindows, _miAccentGlass;
+    readonly ToolStripMenuItem _miAccent, _miAccentWindows;
     readonly List<ToolStripMenuItem> _miAccentPresets = new();
     readonly ToolStripMenuItem _miTarget;
     AccentPickerPopup? _openAccentPopup;
@@ -44,10 +44,7 @@ sealed class TrayApp : ApplicationContext
     public string ThemeMode => ThemeModes.Normalize(Store.Settings.ThemeMode);
     /// <summary>Gespeicherte Akzentfarbe (#RRGGBB) oder null = Windows.</summary>
     public string? AccentColorHex => AccentColors.Normalize(Store.Settings.AccentColor);
-    /// <summary>Glas-Intensität 0–100 (0 = aus).</summary>
-    public int GlassIntensity => GlassEffect.Clamp(Store.Settings.GlassIntensity);
     public Theme CurrentTheme => Theme.For(ThemeMode, AccentColorHex);
-    public bool GlassEffectAvailable => Native.AcrylicApiAvailable() && Native.SystemTransparencyEnabled();
     public bool NeedsSetup => !_svc.HasCredentials;
     public int DailyTargetMinutes => State.DailyTargetMinutes > 0 ? State.DailyTargetMinutes : _svc.EffectiveDailyTargetMinutes();
 
@@ -100,9 +97,6 @@ sealed class TrayApp : ApplicationContext
         _miAccent.DropDownItems.Add(new ToolStripSeparator());
         _miAccent.DropDownItems.Add(_miAccentWindows);
         _miAccent.DropDownItems.Add(new ToolStripMenuItem("Eigene Farbe …", null, (_, _) => ChooseCustomAccentColor()));
-        _miAccent.DropDownItems.Add(new ToolStripSeparator());
-        _miAccentGlass = new ToolStripMenuItem("Glas-Design …", null, (_, _) => ShowAccentPicker());
-        _miAccent.DropDownItems.Add(_miAccentGlass);
         if (_miAccent.DropDown is ToolStripDropDownMenu accentDd) { accentDd.ShowImageMargin = false; accentDd.ShowCheckMargin = true; }
         _miTarget = new ToolStripMenuItem("Soll-Arbeitszeit");
         foreach (var m in DailyProgress.PresetMinutes)
@@ -254,7 +248,7 @@ sealed class TrayApp : ApplicationContext
     void OnTick()
     {
         if (_flash != null && DateTime.Now >= _flashUntil) { _flash = null; _win.UpdateView(); }
-        // Live-Zeit: nur Uhr-Region invalidieren (bei Glas sonst Vollfenster-Flicker jede Sekunde)
+        // Live-Zeit: nur Uhr-Region invalidieren (nicht das ganze Fenster jede Sekunde)
         else if (_win.Visible && State.Status?.StampedIn == true)
             _win.InvalidateClock();
         UpdateTooltip();
@@ -624,9 +618,6 @@ sealed class TrayApp : ApplicationContext
         _miAccentWindows.Checked = accent == null;
         foreach (var mi in _miAccentPresets)
             mi.Checked = accent != null && mi.Tag is string h && string.Equals(h, accent, StringComparison.OrdinalIgnoreCase);
-        _miAccentGlass.Text = GlassEffect.IsEnabled(GlassIntensity)
-            ? "Glas-Design (" + GlassEffect.PercentLabel(GlassIntensity) + ") …"
-            : "Glas-Design …";
         int curTarget = Store.Settings.DailyTargetMinutes;
         bool fromApi = State.DailyTargetFromApi;
         _miTarget.Enabled = !fromApi; // API-Soll hat Vorrang; Menü nur wenn Einstellung gilt
@@ -745,22 +736,7 @@ sealed class TrayApp : ApplicationContext
         ThemeApply.Menu(_menu, CurrentTheme);
     }
 
-    /// <summary>Glas-Intensität setzen (0–100) und live am Fenster anwenden.</summary>
-    public void SetGlassIntensity(int intensity)
-    {
-        intensity = GlassEffect.Clamp(intensity);
-        if (Store.Settings.GlassIntensity == intensity)
-        {
-            _win.ApplyGlass();
-            return;
-        }
-        Store.Settings.GlassIntensity = intensity;
-        Store.SaveSettings();
-        _win.ApplyGlass();
-        _openAccentPopup?.SyncGlass(intensity);
-    }
-
-    /// <summary>Popup am Kopf-Button oder Tray: Presets / Windows / ColorDialog + Glas.</summary>
+    /// <summary>Popup am Kopf-Button oder Tray: Presets / Windows / ColorDialog.</summary>
     public void ShowAccentPicker()
     {
         Rectangle anchor;
@@ -779,10 +755,7 @@ sealed class TrayApp : ApplicationContext
             AccentColorHex,
             SetAccentColor,
             () => Store.Settings.CustomAccentColors ?? new List<string>(),
-            list => { Store.Settings.CustomAccentColors = list; Store.SaveSettings(); },
-            GlassIntensity,
-            SetGlassIntensity,
-            GlassEffectAvailable);
+            list => { Store.Settings.CustomAccentColors = list; Store.SaveSettings(); });
         _openAccentPopup = popup;
         try
         {

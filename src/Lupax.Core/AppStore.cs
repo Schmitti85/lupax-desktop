@@ -32,10 +32,6 @@ public class AppSettings
     public string? AccentColor { get; set; }
     /// <summary>Zuletzt gewählte eigene Farben für den ColorDialog (Hex-Liste).</summary>
     public List<string>? CustomAccentColors { get; set; }
-    /// <summary>
-    /// Glas-Design-Intensität 0–100 (0 = aus / deckend). Fehlendes Feld = 0.
-    /// </summary>
-    public int GlassIntensity { get; set; } = GlassEffect.DefaultIntensity;
     /// <summary>Einmal täglich beim Start still nach Updates suchen (Popup nur, wenn es eins gibt).</summary>
     public bool AutoUpdateCheck { get; set; } = true;
     /// <summary>Datum (yyyy-MM-dd) der letzten automatischen Update-Prüfung.</summary>
@@ -83,7 +79,7 @@ public class AppStore
         _protector = protector;
         Directory.CreateDirectory(dir);
         Settings = ReadJson<AppSettings>(SettingsPath) ?? new AppSettings();
-        Settings.GlassIntensity = GlassEffect.Clamp(Settings.GlassIntensity);
+        // GlassIntensity aus älteren settings.json wird beim Deserialisieren ignoriert (Property entfernt).
         Cache = ReadJson<AppCache>(CachePath) ?? new AppCache();
         Cache.Weeks ??= new();
     }

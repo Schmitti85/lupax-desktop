@@ -6,9 +6,10 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>GlassVisualSmoke</RootNamespace>
+    <RootNamespace>DialogVisualSmoke</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\LupaxDesktop\LupaxDesktop.csproj" />
     <ProjectReference Include="..\..\src\Lupax.Core\Lupax.Core.csproj" />
   </ItemGroup>
 </Project>

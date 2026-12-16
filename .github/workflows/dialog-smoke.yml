@@ -1,18 +1,17 @@
-# Visueller Acrylic-Smoke auf windows-latest (Artefakte: PNG-Screenshots).
-name: Glass smoke
+# Screenshots des Dialogs „Arbeit starten“ (Hell/Dunkel) auf windows-latest.
+name: Dialog smoke
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - "cursor/glass-fix-*"
-      - "cursor/glass-text-*"
-      - "cursor/*1-6-1*"
+      - "cursor/*1-6-2*"
+      - "cursor/remove-glass-*"
     paths:
       - "src/LupaxDesktop/**"
-      - "src/Lupax.Core/GlassEffect.cs"
-      - "tools/GlassVisualSmoke/**"
-      - ".github/workflows/glass-smoke.yml"
+      - "src/Lupax.Core/**"
+      - "tools/DialogVisualSmoke/**"
+      - ".github/workflows/dialog-smoke.yml"
 
 jobs:
   smoke:
@@ -23,16 +22,16 @@ jobs:
         with:
           dotnet-version: "8.0.x"
       - name: Build smoke tool
-        run: dotnet build tools/GlassVisualSmoke/GlassVisualSmoke.csproj -c Release
+        run: dotnet build tools/DialogVisualSmoke/DialogVisualSmoke.csproj -c Release
       - name: Run smoke (screenshots)
         shell: pwsh
         run: |
-          $out = Join-Path $env:RUNNER_TEMP "glass-smoke"
+          $out = Join-Path $env:RUNNER_TEMP "dialog-smoke"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          $exe = "tools/GlassVisualSmoke/bin/Release/net8.0-windows/GlassVisualSmoke.exe"
+          $exe = "tools/DialogVisualSmoke/bin/Release/net8.0-windows/DialogVisualSmoke.exe"
           Start-Process -FilePath $exe -ArgumentList "--out=$out" -Wait -NoNewWindow
           Get-ChildItem $out | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: glass-smoke-pngs
-          path: ${{ runner.temp }}/glass-smoke/
+          name: dialog-smoke-pngs
+          path: ${{ runner.temp }}/dialog-smoke/

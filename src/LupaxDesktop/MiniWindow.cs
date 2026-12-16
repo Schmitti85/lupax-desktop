@@ -1,6 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Drawing.Text;
 using Lupax.Core;
 using Microsoft.Win32;
 
@@ -24,9 +22,6 @@ sealed class MiniWindow : Form
     readonly Dictionary<Hit, Rectangle> _hits = new();
     Hit _hover = Hit.None, _down = Hit.None;
     Theme _theme;
-    bool _glassOn;
-    /// <summary>Glas gewünscht, aber API/System lässt es nicht zu.</summary>
-    public bool GlassUnsupported { get; private set; }
     readonly ToolTip _tip = new() { InitialDelay = 400, ReshowDelay = 200, AutoPopDelay = 6000 };
     Font _fClock = null!, _fButtonSmall = null!, _fHeadSmall = null!, _fBrand = null!, _fStatus = null!, _fKonto = null!, _fSmall = null!, _fTime = null!, _fButton = null!, _fHead = null!, _fRow = null!, _fRowBold = null!, _fIcon = null!, _fNav = null!;
     int _fontDpi;
@@ -35,9 +30,6 @@ sealed class MiniWindow : Form
     long _animStartMs;
     const int HeightAnimMs = 180;
     string? _progressTip;
-    /// <summary>Offscreen-Puffer für Glas (32bpp PArgb) – ein Blit, kein Flicker.</summary>
-    Bitmap? _glassBuf;
-    Size _glassBufSize;
     Rectangle _clockRect;
 
     public bool AllowClose { get; set; }
@@ -86,32 +78,6 @@ sealed class MiniWindow : Form
     {
         base.OnHandleCreated(e);
         Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
-        ApplyGlass();
-    }
-
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        // Bei Glas keinen opaken System-Hintergrund über das Acrylic legen.
-        if (_glassOn) return;
-        base.OnPaintBackground(e);
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        const int WM_ERASEBKGND = 0x0014;
-        if (m.Msg == WM_ERASEBKGND && _glassOn)
-        {
-            m.Result = (IntPtr)1; // kein Löschen → kein Flicker mit Acrylic
-            return;
-        }
-        base.WndProc(ref m);
-    }
-
-    void DisposeGlassBuf()
-    {
-        _glassBuf?.Dispose();
-        _glassBuf = null;
-        _glassBufSize = Size.Empty;
     }
 
     /// <summary>Nur die Live-Zeit neu zeichnen (1‑s-Tick), nicht das ganze Fenster.</summary>
@@ -141,64 +107,14 @@ sealed class MiniWindow : Form
         if (IsDisposed) return;
         _theme = Theme.For(_app.ThemeMode, _app.AccentColorHex);
         if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
-        ApplyGlass();
+        BackColor = _theme.Bg;
         _hover = Hit.None;
         _tip.SetToolTip(this, null);
         Invalidate();
     }
 
-    /// <summary>Acrylic/Glas nach GlassIntensity und Systemfähigkeit an/aus.</summary>
-    public void ApplyGlass()
-    {
-        if (IsDisposed) return;
-        int intensity = _app.GlassIntensity;
-        bool want = GlassEffect.IsEnabled(intensity);
-        bool ok = false;
-        if (want && IsHandleCreated)
-        {
-            // Hell: weißlicher Tint, Dunkel: dunkler Tint; Alpha aus Intensität (hoch = sehr transparent)
-            var tint = _theme.Dark ? Color.FromArgb(20, 24, 36) : Color.FromArgb(255, 255, 255);
-            ok = Native.TryEnableAcrylic(Handle, tint, GlassEffect.AcrylicTintAlpha(intensity));
-        }
-        if (want && ok)
-        {
-            _glassOn = true;
-            GlassUnsupported = false;
-            // Schwarz + ExtendFrame = Glas. Kein opakes DoubleBuffer darüber – eigener Puffer in OnPaint.
-            BackColor = Color.Black;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
-            SetStyle(ControlStyles.Opaque, true);
-            DoubleBuffered = false;
-        }
-        else
-        {
-            if (IsHandleCreated) Native.DisableAcrylic(Handle);
-            _glassOn = false;
-            GlassUnsupported = want;
-            BackColor = _theme.Bg;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
-            SetStyle(ControlStyles.Opaque, false);
-            DoubleBuffered = true;
-            DisposeGlassBuf();
-        }
-        if (IsHandleCreated) Native.RoundCorners(Handle, _theme.Dark, _theme.Line);
-        Invalidate();
-    }
-
-    /// <summary>Ob Acrylic gerade aktiv ist (sichtbares Glas).</summary>
-    public bool GlassActive => _glassOn;
-
-    /// <summary>Karten/Zeilen: bei Glas deckendere Fläche zur Lesbarkeit (nicht der Fenstertint).</summary>
-    Color CardFill(Color solid)
-    {
-        if (!_glassOn) return solid;
-        // Opake „Milchglas“-Karten auf dem echten Blur (kein Alpha-Blend gegen Schwarz → Grau)
-        if (_theme.Dark)
-            return Theme.Blend(solid, Color.FromArgb(40, 48, 64), 0.35f);
-        return Theme.Blend(solid, Color.White, 0.55f);
-    }
-
-    Color PanelFill(Color solid) => CardFill(solid);
+    Color CardFill(Color solid) => solid;
+    Color PanelFill(Color solid) => solid;
 
     void EnsureFonts()
     {
@@ -410,7 +326,6 @@ sealed class MiniWindow : Form
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             StopHeightAnimation();
             _heightAnim?.Dispose();
-            DisposeGlassBuf();
             _tip.Dispose();
             foreach (var f in new[] { _fClock, _fButtonSmall, _fHeadSmall, _fBrand, _fStatus, _fKonto, _fSmall, _fTime, _fButton, _fHead, _fRow, _fRowBold, _fIcon, _fNav }) f?.Dispose();
         }
@@ -460,7 +375,7 @@ sealed class MiniWindow : Form
     string? TipFor(Hit h) => h switch
     {
         Hit.Theme => "Darstellung: " + ThemeModes.Name(_app.ThemeMode) + " – klicken für " + ThemeModes.Name(ThemeModes.Next(_app.ThemeMode)),
-        Hit.Accent => "Akzentfarbe" + (GlassEffect.IsEnabled(_app.GlassIntensity) ? " · Glas " + GlassEffect.PercentLabel(_app.GlassIntensity) : ""),
+        Hit.Accent => "Akzentfarbe",
         Hit.Compact => _app.CompactMode ? "Wochenansicht anzeigen" : "Kompaktmodus",
         Hit.Pin => _app.AlwaysOnTop ? "Immer im Vordergrund: an (über anderen Fenstern)" : "Immer im Vordergrund (Anheften)",
         Hit.Close => "In die Taskleiste ausblenden (Esc)",
@@ -492,53 +407,22 @@ sealed class MiniWindow : Form
         g.FillPath(hb, hp);
     }
 
-    /// <summary>GDI+-StringFormat: eine Zeile, Ellipsis, gleiche Messung wie DrawString.</summary>
-    static StringFormat GlassSf(StringAlignment align) => new(StringFormat.GenericTypographic)
-    {
-        Alignment = align,
-        LineAlignment = StringAlignment.Center,
-        Trimming = StringTrimming.EllipsisCharacter,
-        FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
-    };
-
-    /// <summary>Breite mit demselben Renderer messen, der später zeichnet.</summary>
-    int MeasureDrawWidth(Graphics g, string s, Font f)
-    {
-        if (_glassOn)
-        {
-            using var sf = GlassSf(StringAlignment.Near);
-            return (int)Math.Ceiling(g.MeasureString(s, f, PointF.Empty, sf).Width);
-        }
-        return TextW(s, f);
-    }
-
     /// <summary>
     /// Glyph (wie 1.2.6: ▶ ■ ❚❚) + Text als eine Gruppe horizontal/vertikal zentriert; fester DPI-Abstand.
+    /// SingleLine: kein Umbruch von „Kommen“.
     /// </summary>
     void DrawCenteredGlyphLabel(Graphics g, Rectangle r, string glyph, string text, Font font, Color color)
     {
         int gap = Math.Max(1, S(5));
-        int gw = MeasureDrawWidth(g, glyph, font);
-        int tw = MeasureDrawWidth(g, text, font);
+        int gw = TextW(glyph, font);
+        int tw = TextW(text, font);
         int total = gw + gap + tw;
         int x = r.X + Math.Max(0, (r.Width - total) / 2);
         var gr = new Rectangle(x, r.Y, Math.Max(gw, 1), r.Height);
-        // Restbreite für Text (NoWrap) – nie zu schmal durch Measure/Draw-Mismatch
         int textLeft = x + gw + gap;
         var tr = new Rectangle(textLeft, r.Y, Math.Max(tw + S(4), r.Right - textLeft), r.Height);
-        if (_glassOn)
-        {
-            using var br = new SolidBrush(color);
-            using var sfC = GlassSf(StringAlignment.Center);
-            using var sfL = GlassSf(StringAlignment.Near);
-            g.DrawString(glyph, font, br, gr, sfC);
-            g.DrawString(text, font, br, tr, sfL);
-        }
-        else
-        {
-            TextRenderer.DrawText(g, glyph, font, gr, color, TfCenter);
-            TextRenderer.DrawText(g, text, font, tr, color, TfLeft);
-        }
+        TextRenderer.DrawText(g, glyph, font, gr, color, TfCenter);
+        TextRenderer.DrawText(g, text, font, tr, color, TfLeft);
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -593,40 +477,13 @@ sealed class MiniWindow : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         EnsureFonts();
-        if (_glassOn)
-        {
-            // Gesamtes Client in 32bpp-Puffer, dann ein Blit – kein Flicker trotz ausem DoubleBuffer.
-            var sz = ClientSize;
-            if (_glassBuf == null || _glassBufSize != sz)
-            {
-                DisposeGlassBuf();
-                _glassBuf = new Bitmap(Math.Max(1, sz.Width), Math.Max(1, sz.Height), PixelFormat.Format32bppPArgb);
-                _glassBufSize = sz;
-            }
-            using (var g = Graphics.FromImage(_glassBuf))
-            {
-                // Reines Schwarz = Acrylic/ExtendFrame-Glas. Kein Theme-Wash.
-                g.Clear(Color.Black);
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                g.CompositingMode = CompositingMode.SourceOver;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                Render(g);
-                using var pen = new Pen(Color.FromArgb(90, _theme.Line));
-                g.SmoothingMode = SmoothingMode.None;
-                g.DrawRectangle(pen, 0, 0, sz.Width - 1, sz.Height - 1);
-            }
-            e.Graphics.CompositingMode = CompositingMode.SourceCopy;
-            e.Graphics.DrawImageUnscaled(_glassBuf, 0, 0);
-            return;
-        }
-
-        var g2 = e.Graphics;
-        g2.Clear(_theme.Bg);
-        g2.SmoothingMode = SmoothingMode.AntiAlias;
-        Render(g2);
-        using var pen2 = new Pen(_theme.Line);
-        g2.SmoothingMode = SmoothingMode.None;
-        g2.DrawRectangle(pen2, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+        var g = e.Graphics;
+        g.Clear(_theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Render(g);
+        using var pen = new Pen(_theme.Line);
+        g.SmoothingMode = SmoothingMode.None;
+        g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
     }
 
     static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -672,16 +529,7 @@ sealed class MiniWindow : Form
         void Txt(string s, Font f, Rectangle r, Color c, TextFormatFlags fl)
         {
             if (g == null) return;
-            // Bei Glas: GDI+ AntiAlias (ClearType/TextRenderer stanzt Löcher in den Blur)
-            if (_glassOn)
-            {
-                using var br = new SolidBrush(c);
-                using var sf = GlassSf(
-                    fl.HasFlag(TextFormatFlags.HorizontalCenter) ? StringAlignment.Center
-                    : fl.HasFlag(TextFormatFlags.Right) ? StringAlignment.Far : StringAlignment.Near);
-                g.DrawString(s, f, br, (RectangleF)r, sf);
-            }
-            else TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(g, s, f, r, c, fl | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
 
         // ---- Kopf: LUPAX + Status (Farbe), rechts Kompakt / Theme / Akzent / Pin / Close
@@ -721,7 +569,7 @@ sealed class MiniWindow : Form
                 {
                     (Hit.Compact, compactBtn, compactGlyph, _app.CompactMode ? th.Accent : th.Muted),
                     (Hit.Theme, themeBtn, themeGlyph, th.Muted),
-                    (Hit.Accent, accentBtn, FluentIcons.Color, accentCustom || GlassEffect.IsEnabled(_app.GlassIntensity) ? th.Accent : th.Muted),
+                    (Hit.Accent, accentBtn, FluentIcons.Color, accentCustom ? th.Accent : th.Muted),
                     (Hit.Pin, pin, _app.AlwaysOnTop ? FluentIcons.Pin : FluentIcons.PinUnpin, _app.AlwaysOnTop ? th.Accent : th.Muted),
                     (Hit.Close, close, FluentIcons.ChromeClose, th.Muted),
                 })

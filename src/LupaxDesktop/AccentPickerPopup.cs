@@ -13,17 +13,13 @@ sealed class AccentPickerPopup : Form
     readonly Action<string?> _apply;
     readonly Func<List<string>> _getCustoms;
     readonly Action<List<string>> _saveCustoms;
-    readonly GlassIntensityPanel? _glass;
 
     public AccentPickerPopup(
         Theme theme,
         string? currentHex,
         Action<string?> apply,
         Func<List<string>> getCustoms,
-        Action<List<string>> saveCustoms,
-        int glassIntensity = 0,
-        Action<int>? applyGlass = null,
-        bool glassAvailable = true)
+        Action<List<string>> saveCustoms)
     {
         _th = theme;
         _currentHex = AccentColors.Normalize(currentHex);
@@ -65,7 +61,6 @@ sealed class AccentPickerPopup : Form
         Controls.Add(title);
         y += title.PreferredHeight + S(8);
 
-        // Preset-Swatches
         var grid = new Panel { Location = new Point(pad, y), Size = new Size(gridW, gridH), BackColor = Color.Transparent };
         for (int i = 0; i < AccentColors.Presets.Length; i++)
         {
@@ -97,42 +92,18 @@ sealed class AccentPickerPopup : Form
         var customBtn = MakeRowButton("Eigene Farbe …", false, pad, y, w - 2 * pad, btnH);
         customBtn.Click += (_, _) => PickCustom();
         Controls.Add(customBtn);
-        y += btnH + S(10);
-
-        // Glas-Design unter den Farben (dieselbe GlassIntensity-Einstellung)
-        if (applyGlass != null)
-        {
-            Controls.Add(new Panel
-            {
-                Location = new Point(pad, y),
-                Size = new Size(w - 2 * pad, 1),
-                BackColor = theme.Line,
-            });
-            y += S(10);
-            // Glas-Design: Toggle in der Kopfzeile + Slider (kein doppelter Titel)
-            _glass = new GlassIntensityPanel(theme, glassIntensity, applyGlass, glassAvailable)
-            {
-                Location = new Point(pad, y),
-                Width = w - 2 * pad,
-            };
-            Controls.Add(_glass);
-            y += _glass.Height + pad;
-        }
-        else y += pad;
+        y += btnH + pad;
 
         ClientSize = new Size(w, y);
         Deactivate += (_, _) => { if (DialogResult == DialogResult.None) { DialogResult = DialogResult.Cancel; Close(); } };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
 
-        // Rahmen
         Paint += (_, e) =>
         {
             using var pen = new Pen(_th.Line);
             e.Graphics.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
         };
     }
-
-    public void SyncGlass(int intensity) => _glass?.SyncFrom(intensity);
 
     Button MakeRowButton(string text, bool selected, int x, int y, int w, int h)
     {
@@ -209,7 +180,6 @@ sealed class AccentPickerPopup : Form
             }
             if (_selected)
             {
-                // Häkchen in Kontrastfarbe
                 var tick = AccentColors.UseDarkTextOn(_fill.R, _fill.G, _fill.B) ? Color.Black : Color.White;
                 using var f = new Font("Segoe UI", Math.Max(8f, Width * 0.42f), FontStyle.Bold, GraphicsUnit.Pixel);
                 TextRenderer.DrawText(g, "✓", f, ClientRectangle, tick,
